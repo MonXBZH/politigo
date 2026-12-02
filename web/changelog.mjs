@@ -5,6 +5,12 @@
 import {cmpRelease} from "./rules.mjs";
 
 export const CHANGELOG=[
+ {version:"1.12.0",date:"2026-12-02",help:["treve"],
+  added:["10 tenues de Noël à gagner dans le calendrier de l'Avent, une toutes les deux cases ouvertes, pour les deux camps. Les cases déjà ouvertes comptent."],
+  changed:[],
+  fixed:[],
+  admin:[]
+ },
  {version:"1.11.0",date:"2026-11-26",help:["brocante"],
   added:[
    "À la Brocante, une annonce peut dire ce que tu cherches et attendre ton accord : case « Je valide moi-même les échanges ». Les joueurs t'envoient une offre, tu acceptes ou refuses.",

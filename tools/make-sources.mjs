@@ -29,7 +29,7 @@ for(const side of R.CAMPS){
   md+="\n";
  });
 }
-// The wardrobe: only the common to legendary pieces (never ultra or mythique: no spoiler), each with the public fact its look winks at.
+// The wardrobe: only the common to legendary pieces (never ultra or mythique, nor the Advent outfits: no spoiler), each with the public fact its look winks at.
 const SHOWN=["commun","rare","epique","legendaire"];
 md+=`## Garde-robe : pièces qui évoquent des faits publics
 
@@ -40,7 +40,7 @@ md+=`| Pièce | Camp | Rareté | Fait public évoqué |
 |---|---|---|---|
 `;
 const campOf={left:"Gauche",right:"Droite",all:"Les deux"};
-for(const it of Object.values(ITEMS).filter(it=>SHOWN.includes(it.rarity)))md+=`| ${cell(it.name)} | ${campOf[it.pool]||it.pool} | ${RARITY_LABEL[it.rarity]} | ${cell(it.desc)} |
+for(const it of Object.values(ITEMS).filter(it=>SHOWN.includes(it.rarity)&&it.pool!=="noel"))md+=`| ${cell(it.name)} | ${campOf[it.pool]||it.pool} | ${RARITY_LABEL[it.rarity]} | ${cell(it.desc)} |
 `;
 md+=`
 `;

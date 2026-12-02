@@ -788,8 +788,9 @@ function actOn(S,a,{now,speed=1,random=Math.random,event="",mythic=null,boost=NO
   if(gift.k==="all"){for(const g of ["sat","moral","energy","hyg"])S[g]=clamp(S[g]+gift.n);bulletin(gift.bulletins);}
   else if(gift.k==="bulletins")bulletin(gift.n);
   else S[gift.k]=clamp(S[gift.k]+gift.n);
-  log(S,"advent",`Calendrier de l'Avent, case ${day} : ${gift.k==="all"?`toutes les jauges +${gift.n}, ${gift.bulletins} bulletins`:gift.k==="bulletins"?`${gift.n} bulletin${gift.n>1?"s":""}`:`${fxNames[gift.k]} +${gift.n}`}.`,{day});
-  return done({day,gift});
+  const outfits=WR.adventOutfits(S,S.advent.opened.length),tn=outfits.map(i=>WR.ITEMS[i].name).join(", ");
+  log(S,"advent",`Calendrier de l'Avent, case ${day} : ${gift.k==="all"?`toutes les jauges +${gift.n}, ${gift.bulletins} bulletins`:gift.k==="bulletins"?`${gift.n} bulletin${gift.n>1?"s":""}`:`${fxNames[gift.k]} +${gift.n}`}${outfits.length?`, et ${outfits.length>1?"des tenues":"une tenue"} de Noël : ${tn}`:""}.`,{day});
+  return done({day,gift,outfits});
  }
  // ---------- 1.6.0: missions, voter mail, Tombola / Loterie, wardrobe (activities.mjs, wardrobe.mjs)
  case "missionStart":return ACT.missionStart(S,a.id,fx);

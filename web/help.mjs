@@ -102,7 +102,7 @@ export const HELP=[
    "Deux événements du même type ne s'additionnent pas : le plus fort s'applique."]]},
  {id:"treve",title:"La Trêve des confiseurs",parts:[
   "Du 1er décembre au 1er janvier, la République passe l'hiver dehors : décor de neige, tenues de saison et une Buvette qui a changé de nom. Les costumes gardent leurs prix et leurs effets.",
-  ["Le calendrier de l'Avent : une case par jour à ouvrir, un petit cadeau, sans jamais de vrais euros ni de FM.",
+  ["Le calendrier de l'Avent : une case par jour à ouvrir, un petit cadeau, sans jamais de vrais euros ni de FM. Une case sur deux ouverte donne aussi une tenue de Noël (10 en tout, de commune à légendaire), qu'on ne trouve nulle part ailleurs : ni tombola, ni boutique, ni Brocante. Une case ratée ne fait pas perdre de tenue : c'est le nombre de cases ouvertes qui compte.",
    "La bataille de neige : une partie rapide, comme les autres mini-jeux, qui rapporte de l'XP. Le score est calculé par le serveur.",
    "Les défis de neige : à partir du niveau 5, comme les duels, lance ta partie à un autre joueur, qui a 24 h pour faire mieux sur le même tirage. Un défi se lance dans les 10 minutes qui suivent ta partie.",
    "Le Front de neige : chaque partie de la saison compte pour ton camp. Le décompte s'arrête à minuit, la nuit du 31 décembre.",

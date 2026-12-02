@@ -5,7 +5,7 @@ export const MARKET={maxItems:3,maxListings:3,maxOffers:5,perDay:3,maxBulletins:
 const SLOTS=["outfit","object","any"];
 const has=Object.prototype.hasOwnProperty;
 // An item that can change hands: it exists and its rarity is not excluded.
-export const tradable=id=>typeof id==="string"&&has.call(ITEMS,id)&&!MARKET.excluded.includes(ITEMS[id].rarity);
+export const tradable=id=>typeof id==="string"&&has.call(ITEMS,id)&&!MARKET.excluded.includes(ITEMS[id].rarity)&&ITEMS[id].pool!=="noel";
 const bul=(v,min)=>Number.isInteger(v)&&v>=min&&v<=MARKET.maxBulletins;
 const ids=(a,min)=>{
  if(!Array.isArray(a))return null;const u=[...new Set(a)];

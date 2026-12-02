@@ -21,7 +21,7 @@ let fieldSeq=0;
 // <label for> a field (made by h(), so it has an id); a group of boxes gets a plain heading (.lbl) instead.
 const lab=(text,field)=>h("label",{for:field.id},text);
 const lbl=text=>h("span",{class:"lbl"},text);
-const CAMP={left:"Gauche",right:"Droite"};
+const CAMP={left:"Gauche",right:"Droite",noel:"Avent"};
 const fmt=t=>t?new Date(t).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}):"—";
 const fmtDay=t=>t?new Date(t).toLocaleDateString("fr-FR"):"—";
 function ago(t){
