@@ -1790,7 +1790,7 @@ function flameMeter(){
 }
 function wardCard(id,it,i){
  const own=owns(id),on=worn()[it.kind]===id,label=W.RARITY_LABEL[it.rarity],x2=W.copies(S,id)===2,sel=wardSell&&sellable(id);
- const cost=W.EXCHANGE.cost[it.rarity],swap=wardSwap&&!own&&W.EXCHANGE.rarities.includes(it.rarity)&&S.wardrobe.confetti>=cost,shown=own||swap;
+ const cost=W.EXCHANGE.cost[it.rarity],swap=wardSwap&&!own&&it.pool!=="noel"&&W.EXCHANGE.rarities.includes(it.rarity)&&S.wardrobe.confetti>=cost,shown=own||swap;
  const b=document.createElement("button");b.type="button";
  b.className=`ward-card${own?"":" locked"}${on?" on":""}${swap?" swap":""}${wardSell&&wardPick===id?" picked":""} r-${it.rarity}`;
  b.style.setProperty("--r",shown?W.RARITY_COLOR[it.rarity]:"#4a4258");   // CSSOM: allowed by the CSP
