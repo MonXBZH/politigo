@@ -12,7 +12,7 @@ import * as E from "./events.mjs";
 import {outfitLook,drawObject,dressColors} from "./looks.mjs";
 import {createLegend,volcanoRoom} from "./legend.mjs";
 import {createBatonDuel,screenOf,feedParts} from "./batonduel.mjs";
-import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,etProgress,
+import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,adventOutfitProgress,etProgress,
  cheersPhase,cheersClock,cheersNamesLine,cheersAnnounce,frontLine,newYearYear,newYearScreen,CHEERS_MS,CHEERS_REPLAY_MS,nyFrameDue} from "./noelui.mjs";
 import {endSummary,frontBar,challengeText,sentText,challengeLists,dareView,sendsOnDeath} from "./snowui.mjs";
 import {MARKET,tradable,dupes} from "./market.mjs";
@@ -1759,10 +1759,10 @@ function renderActivities(body){
 const RANK_ORDER=["mythique","ultra","legendaire","epique","rare","commun"];
 let wardTab="outfit",wardSwap=false,wardSell=false,wardPick=null;
 const dupNote="Un doublon rejoint ta garde-robe en 2e exemplaire (à échanger à la Brocante ou à revendre) ; au-delà, et pour tout doublon ultra rare, il devient des confettis (de 5 pour un commun à 100 pour un ultra rare).";
-const sellable=id=>owns(id)&&W.STACK.includes(W.ITEMS[id].rarity);
+const sellable=id=>owns(id)&&W.STACK.includes(W.ITEMS[id].rarity)&&W.ITEMS[id].pool!=="noel";
 const owns=id=>S.wardrobe.own.includes(id);
 // What this camp's wardrobe shows: its own and the shared items. The mythic only once won: never a spoiler.
-const wardVisible=(id,it)=>owns(id)||(it.rarity!=="mythique"&&(it.pool==="all"||it.pool===S.camp));
+const wardVisible=(id,it)=>owns(id)||(it.rarity!=="mythique"&&(it.pool==="all"||it.pool==="noel"||it.pool===S.camp));
 const wardItems=kind=>Object.entries(W.ITEMS).filter(([id,it])=>it.kind===kind&&wardVisible(id,it));
 const ownLook=()=>R.look(S);                       // the élu without the wardrobe, for the previews
 async function wearItem(kind,id){const r=await send({type:"wear",kind,id});if(r?.ok&&id)playAnim("win",1500);liveSheet(true);return r;}
@@ -1796,14 +1796,14 @@ function wardCard(id,it,i){
  b.style.setProperty("--r",shown?W.RARITY_COLOR[it.rarity]:"#4a4258");   // CSSOM: allowed by the CSP
  const cv=document.createElement("canvas"),rk=document.createElement("span"),nm=document.createElement("span"),st=document.createElement("small");
  cv.setAttribute("aria-hidden","true");rk.className="rk";rk.textContent=label;nm.className="nm";nm.textContent=shown?it.name:"???";
- const idle=sel?"Revendre":on?"Porté":own?(it.kind==="outfit"?"Porter":"Brandir"):swap?`Échanger · ${cost} 🎊`:"À gagner";
+ const idle=sel?"Revendre":on?"Porté":own?(it.kind==="outfit"?"Porter":"Brandir"):swap?`Échanger · ${cost} 🎊`:it.pool==="noel"?"Calendrier de l'Avent":"À gagner";
  st.className="st";st.textContent=idle;
  b.append(cv,rk,nm,st);
  if(x2){const x=document.createElement("span");x.className="ward-x2";x.textContent="×2";b.append(x);}
  const vit=own&&mkListed().has(id);                  // in one of my open listings (me.marketListed)
  if(vit){const v=document.createElement("span");v.className="mk-badge";v.textContent="En vitrine";b.append(v);}
  if(sel)b.setAttribute("aria-pressed",String(wardPick===id));
- b.setAttribute("aria-label",own?`${it.name}, ${label}${x2?", 2 exemplaires":""}${vit?", en vitrine à la Brocante":""}. ${sel?"Toucher pour la revendre.":on?"Porté : toucher pour l'enlever.":"Toucher pour le porter."}`:swap?`${it.name}, ${label} : échanger ${cost} confettis contre lui.`:`${label}, pas encore gagné.`);
+ b.setAttribute("aria-label",own?`${it.name}, ${label}${x2?", 2 exemplaires":""}${vit?", en vitrine à la Brocante":""}. ${sel?"Toucher pour la revendre.":on?"Porté : toucher pour l'enlever.":"Toucher pour le porter."}`:swap?`${it.name}, ${label} : échanger ${cost} confettis contre lui.`:it.pool==="noel"?`${label}, pas encore gagné : à gagner dans le calendrier de l'Avent.`:`${label}, pas encore gagné.`);
  if(own)b.title=it.desc;
  if(wardSell?!sel:!own&&!swap)b.setAttribute("aria-disabled","true");
  const p=ownLook(),off=i*331;
@@ -1869,7 +1869,7 @@ function adventTap(c,v){
 }
 function renderAdvent(body,set){
  const v=adventCells(S,season(),S.vclock);
- set("🎁 Calendrier de l'Avent","Une case par jour, du 1er au 24 décembre : des jauges ou des bulletins, jamais de FM.");
+ set("🎁 Calendrier de l'Avent","Une case par jour, du 1er au 24 décembre : des jauges, des bulletins et des tenues de Noël, jamais de FM.");
  const grid=document.createElement("div");grid.className="advent-grid";grid.setAttribute("role","group");grid.setAttribute("aria-label","Les 24 cases du calendrier");
  for(const c of v.cells){
   const b=document.createElement("button");b.type="button";b.className=`advent-box ${c.state}${c.gold?" d24":""}`;
@@ -1882,7 +1882,8 @@ function renderAdvent(body,set){
   b1.textContent=`Case ${adventSaid.day}`;b2.className="gold";b2.textContent=g.pay;said.append("🎁 ",b1,` : ${g.text} `,b2);
  }else said.textContent=adventSaid?.msg||(v.canOpen?"Touche la case qui brille.":"");
  const back=document.createElement("div");back.className="btn-row";back.append(smallButton("‹ La Buvette","",()=>openSheet("food")));
- body.append(grid,said,fine(v.note),back);
+ const op=adventOutfitProgress(S);
+ body.append(grid,said,fine(v.note),fine(op.next===null?`Tenues de Noël : ${op.have}/${op.total}, toutes gagnées !`:`Tenues de Noël : ${op.have}/${op.total} · la prochaine à la ${op.next}ᵉ case ouverte.`),back);
 }
 
 // ---------- La Tombola de la Fête / La Loterie du Gala ----------

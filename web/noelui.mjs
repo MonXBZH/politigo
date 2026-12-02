@@ -1,5 +1,6 @@
 // Trêve des confiseurs, the screen's side (app.js): what the decor and the Advent sheet need to know, worked out from
 // the server's clock in the game's time zone (rules.mjs setTimeZone). No DOM, no canvas: tested on its own.
+import {NOEL_OUTFITS} from "./wardrobe.mjs";
 import {H,dayKey,clockOf,isNoel,NOEL,ADVENT,fxNames} from "./rules.mjs";
 
 const civil=ms=>{const k=dayKey(Math.floor(ms/H));return {y:Math.floor(k/10000),m:Math.floor(k/100)%100,d:k%100};};
@@ -43,6 +44,12 @@ export function adventCells(S,event,now){
   :canOpen?"Touche la case du jour pour l'ouvrir. Une case oubliée reste fermée : reviens chaque jour !"
   :"La case du jour est ouverte : la suivante t'attend demain.";
  return {cells,today:today&&!over?today:0,canOpen,over,note};
+}
+
+// The Advent outfits won so far and the opened-box count of the next one (the i-th is due at 2i), null once all are owned.
+export function adventOutfitProgress(S){
+ const own=S?.wardrobe?.own||[],i=NOEL_OUTFITS.findIndex(id=>!own.includes(id));
+ return {have:NOEL_OUTFITS.filter(id=>own.includes(id)).length,total:NOEL_OUTFITS.length,next:i<0?null:2*(i+1)};
 }
 
 // What a box holds: a line of flavour and what it pays (rules.mjs ADVENT; gauges or bulletins, never FM).

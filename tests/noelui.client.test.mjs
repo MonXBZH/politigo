@@ -3,7 +3,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../web/rules.mjs";
-import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,ADVENT_ORDER} from "../web/noelui.mjs";
+import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,adventOutfitProgress,ADVENT_ORDER} from "../web/noelui.mjs";
 
 R.setTimeZone("Europe/Paris");
 const paris=(y,mo,d,h=0,mi=0,s=0)=>Date.UTC(y,mo-1,d,h-1,mi,s);   // Paris is UTC+1 in winter
@@ -312,4 +312,11 @@ test("cheersAnnounce: the midnight scene's words for a screen reader, once, plai
  const s=cheersAnnounce({names:["Hugo"],others:2,front:{winner:"left",left:1200,right:900},year:2027});
  assert.ok(s.startsWith("Minuit ! Bonne année 2027 ! Hugo… et 2 autres trinquent avec toi"));
  assert.ok(s.includes("Front de neige")&&!s.includes("❄"));
+});
+
+test("adventOutfitProgress: tenues gagnées et case de la prochaine",()=>{
+ const own=n=>({wardrobe:{own:["pullmoche","bonnet","guirlande","lutin","confiseur","sapin","renne","fouettard","roimage","perenoel"].slice(0,n)}});
+ assert.deepEqual(adventOutfitProgress(own(0)),{have:0,total:10,next:2});
+ assert.deepEqual(adventOutfitProgress(own(3)),{have:3,total:10,next:8});
+ assert.deepEqual(adventOutfitProgress(own(10)),{have:10,total:10,next:null});
 });
