@@ -319,4 +319,8 @@ test("adventOutfitProgress: tenues gagnées et case de la prochaine",()=>{
  assert.deepEqual(adventOutfitProgress(own(0)),{have:0,total:10,next:2});
  assert.deepEqual(adventOutfitProgress(own(3)),{have:3,total:10,next:8});
  assert.deepEqual(adventOutfitProgress(own(10)),{have:10,total:10,next:null});
+ const now=paris(2026,12,10);
+ assert.equal(adventOutfitProgress({...own(0),...st([1,2,3,4])},now).next,5);
+ assert.equal(adventOutfitProgress({...own(1),...st([1,2])},now).next,4);
+ assert.equal(adventOutfitProgress({...own(0),...st([1,2,3,4],2025)},now).next,2);
 });

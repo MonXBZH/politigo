@@ -47,9 +47,11 @@ export function adventCells(S,event,now){
 }
 
 // The Advent outfits won so far and the opened-box count of the next one (the i-th is due at 2i), null once all are owned.
-export function adventOutfitProgress(S){
+// Boxes opened before the outfits existed count: the next one is never due before the next box (opened this year + 1).
+export function adventOutfitProgress(S,now){
  const own=S?.wardrobe?.own||[],i=NOEL_OUTFITS.findIndex(id=>!own.includes(id));
- return {have:NOEL_OUTFITS.filter(id=>own.includes(id)).length,total:NOEL_OUTFITS.length,next:i<0?null:2*(i+1)};
+ const a=S?.advent,n=a&&a.y===noelYear(now)&&Array.isArray(a.opened)?a.opened.length:0;
+ return {have:NOEL_OUTFITS.filter(id=>own.includes(id)).length,total:NOEL_OUTFITS.length,next:i<0?null:Math.max(2*(i+1),n+1)};
 }
 
 // What a box holds: a line of flavour and what it pays (rules.mjs ADVENT; gauges or bulletins, never FM).

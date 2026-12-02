@@ -1882,7 +1882,7 @@ function renderAdvent(body,set){
   b1.textContent=`Case ${adventSaid.day}`;b2.className="gold";b2.textContent=g.pay;said.append("🎁 ",b1,` : ${g.text} `,b2);
  }else said.textContent=adventSaid?.msg||(v.canOpen?"Touche la case qui brille.":"");
  const back=document.createElement("div");back.className="btn-row";back.append(smallButton("‹ La Buvette","",()=>openSheet("food")));
- const op=adventOutfitProgress(S);
+ const op=adventOutfitProgress(S,S.vclock);
  body.append(grid,said,fine(v.note),fine(op.next===null?`Tenues de Noël : ${op.have}/${op.total}, toutes gagnées !`:`Tenues de Noël : ${op.have}/${op.total} · la prochaine à la ${op.next}ᵉ case ouverte.`),back);
 }
 
