@@ -80,7 +80,7 @@ test("the Collage guide: 48 h, level 3, in the 1.9.0 news, no spoiler; the séri
  const src=readFileSync(new URL("../docs/SOURCES.md",import.meta.url),"utf8");
  assert.match(src,/## Garde-robe : pièces qui évoquent des faits publics/);
  for(const it of Object.values(ITEMS)){
-  const shown=["commun","rare","epique","legendaire"].includes(it.rarity);
+  const shown=["commun","rare","epique","legendaire"].includes(it.rarity)&&it.pool!=="noel";   // the Advent outfits stay a surprise
   assert.equal(src.includes(`| ${it.name.replace(/\|/g,"\\|")} |`),shown,it.name);
  }
 });

@@ -55,7 +55,7 @@ export async function login(port,name){
 // The answer of a given kind ("left", "right", "decoy") among those shown: what anyone (or a script) reading the
 // public questions can work out. The server's pace and cap are what keep that honest.
 export function answerOf(q,kind){
- const row=[...R.QUESTIONS,...R.HALLOWEEN.questions].find(x=>x[0]===q.text);
+ const row=[...R.QUESTIONS,...R.HALLOWEEN.questions,...R.NOEL.questions].find(x=>x[0]===q.text);
  return q.answers.indexOf(row[1+R.ANSWER_KINDS.indexOf(kind)]);
 }
 // A debate turn ("solo" or a duel id): n answers, right for the camp unless listed in wrong, gap ms apart (a human
