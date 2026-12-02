@@ -153,3 +153,32 @@ test("sanitize keeps a valid advent and drops a forged one",()=>{
  assert.deepEqual(clean({y:2026,opened:"all"}),{y:2026,opened:[]});
  assert.deepEqual(R.freshState("left",now).advent,{y:0,opened:[]});
 });
+
+// ---------- the Advent outfits (1.12.0): one every 2 opened boxes
+const WN=await import("../web/wardrobe.mjs");
+const reopen=(S,y,mo,d)=>{const t=paris(y,mo,d,10);S.vclock=t;S.lastReal=t;S.hourIdx=Math.floor(t/36e5);return t;};
+const openDay=(S,d)=>openAt(S,reopen(S,2026,12,d));
+test("advent outfits: none on the 1st box, the first on the 2nd, no confetti, no dup",()=>{
+ assert.deepEqual(WN.NOEL_OUTFITS,["pullmoche","bonnet","guirlande","lutin","confiseur","sapin","renne","fouettard","roimage","perenoel"]);
+ const {S,now}=atAdvent(2026,12,1);const c=S.wardrobe.confetti;
+ const r1=openAt(S,now);assert.deepEqual(r1.outfits,[]);
+ const r2=openDay(S,2);assert.deepEqual(r2.outfits,["pullmoche"]);
+ assert.ok(S.wardrobe.own.includes("pullmoche"));assert.deepEqual(S.wardrobe.dup,[]);assert.equal(S.wardrobe.confetti,c);
+ assert.match(JSON.stringify(S.journal[0]),/tenue de Noël/);
+});
+test("advent outfits: catch-up after earlier boxes, the 20th gives the legendary, 24 boxes give all ten",()=>{
+ const a=atAdvent(2026,12,6);a.S.advent={y:2026,opened:[1,2,3,4,5]};
+ assert.deepEqual(openAt(a.S,a.now).outfits,["pullmoche","bonnet","guirlande"]);
+ const b=atAdvent(2026,12,20);b.S.advent={y:2026,opened:Array.from({length:19},(_,i)=>i+1)};
+ b.S.wardrobe.own=[...WN.NOEL_OUTFITS.slice(0,9)];
+ assert.deepEqual(openAt(b.S,b.now).outfits,["perenoel"]);
+ const c=atAdvent(2026,12,1);
+ openAt(c.S,c.now);for(let d=2;d<=24;d++)openDay(c.S,d);
+ assert.equal(WN.NOEL_OUTFITS.filter(i=>c.S.wardrobe.own.includes(i)).length,10);
+});
+test("advent outfits: a new year gives nothing again",()=>{
+ const n=atAdvent(2026,12,2);n.S.advent={y:2025,opened:[1,3,5,7,9,11,13,15,17,19,21,23]};
+ n.S.wardrobe.own=[...WN.NOEL_OUTFITS];const c=n.S.wardrobe.confetti;
+ n.S.advent={y:2025,opened:[1]};
+ const r=openAt(n.S,n.now);assert.deepEqual(r.outfits,[]);assert.equal(n.S.wardrobe.confetti,c);assert.deepEqual(n.S.wardrobe.dup,[]);
+});

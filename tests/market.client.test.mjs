@@ -179,3 +179,7 @@ test("ultra: dupes counts a held ultra, a trade refuses it, a given ultra leaves
  M.applyTrade(C,{items:["camarade"],bulletins:0},D,{items:[],bulletins:0});
  assert.deepEqual([C.wardrobe.own,C.wardrobe.worn.outfit,D.wardrobe.own],[[],null,["camarade"]]);
 });
+
+test("the Advent outfits never go to the Brocante",()=>{
+ assert.equal(M.tradable("perenoel"),false);assert.equal(M.tradable("pullmoche"),false);
+});

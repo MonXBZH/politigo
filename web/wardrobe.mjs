@@ -152,7 +152,18 @@ export const ITEMS={
  homard:B("all","epique","Le homard de l'Hôtel de Lassay","Des dîners de travail révélés en 2019 : le homard a fait tomber un ministre, pas l'inverse."),
  promesse:B("all","rare","La promesse de campagne","Garantie jusqu'au second tour. Pièces et main-d'œuvre non comprises."),
  elements:B("all","commun","Les éléments de langage","Une fiche A4 envoyée à 7 h, récitée par 40 élus à 8 h."),
- tweet:B("all","commun","Le tweet supprimé","Posté à 2 h du matin, effacé à 2 h 04, capturé à 2 h 01.")
+ tweet:B("all","commun","Le tweet supprimé","Posté à 2 h du matin, effacé à 2 h 04, capturé à 2 h 01."),
+ // ---------------------------------------------------------------- Advent calendar outfits (pool "noel": never drawn, sold or traded)
+ pullmoche:O("noel","commun","Le pull moche de la dette","Tricoté par mamie, offert à crédit : le zigzag du motif suit la courbe de la dette publique."),
+ bonnet:O("noel","commun","Bonnet de Père Noël « made in France »","L'étiquette dit « Fabriqué en France ». En tout petit, dessous : « assemblé ailleurs »."),
+ guirlande:O("noel","commun","La guirlande de permanence","Décrochée du local de permanence, encore branchée : elle clignote à chaque question gênante."),
+ lutin:O("noel","commun","Lutin assistant parlementaire","Bonnet à grelot, badge de l'Assemblée autour du cou : présent sur le papier, introuvable à l'atelier."),
+ confiseur:O("noel","rare","La Trêve des confiseurs","Toque, tablier et papillotes : on suspend les débats, pas les chocolats."),
+ sapin:O("noel","rare","Le sapin du 49.3","Déguisé en sapin, l'étoile au sommet : il passe sans vote, et personne ne peut le décorer à sa place."),
+ renne:O("noel","rare","Le renne de la majorité relative","Bois de renne et nez rouge : il cherche une majorité pour tirer le traîneau. Il la trouve, à trois voix près."),
+ fouettard:O("noel","epique","Le Père Fouettard du budget","Robe noire, grand sac et paire de ciseaux : il passe derrière le Père Noël pour reprendre les crédits."),
+ roimage:O("noel","epique","Le Roi mage du remaniement","Couronne, manteau d'or et un maroquin en cadeau : il change de portefeuille à chaque étape du voyage."),
+ perenoel:O("noel","legendaire","Le Père Noël des promesses","Hotte pleine à craquer de promesses de campagne. Il les distribue toute la nuit : elles fondent avant le matin, comme la neige.")
 };
 export const URN_NAME={left:"La Tombola de la Fête",right:"La Loterie du Gala"};
 // Odds in %, from the bottom up; pity: the draw count without such a rarity that forces it (epique also counts
@@ -168,6 +179,13 @@ export const MYTHIC={item:"baton",minDays:21,minFlame:300,base:0.01,step:0.001,p
 const rank=r=>RARITIES.indexOf(r);
 const DRAWN=["commun","rare","epique","legendaire","ultra"];
 // The items a player of a camp can draw or exchange: the shared ones (pool "all") and the camp's own.
+// The ten Advent outfits, in the order the calendar gives them (the i-th at the 2i-th opened box).
+export const NOEL_OUTFITS=["pullmoche","bonnet","guirlande","lutin","confiseur","sapin","renne","fouettard","roimage","perenoel"];
+// shortcut: next year nothing is given again (already owned); revisit if the theme comes back with new outfits.
+export function adventOutfits(S,opened){
+ const W=S.wardrobe,got=NOEL_OUTFITS.filter((id,i)=>opened>=2*(i+1)&&!W.own.includes(id));
+ W.own.push(...got);return got;
+}
 export const inPool=(id,camp)=>{const it=ITEMS[id];return !!it&&it.rarity!=="mythique"&&(it.pool===camp||it.pool==="all");};
 export const poolItems=(camp,rarity)=>Object.keys(ITEMS).filter(id=>inPool(id,camp)&&ITEMS[id].rarity===rarity);
 
@@ -260,7 +278,7 @@ export function exchange(S,id){
 export function sell(S,id,all){
  const W=S.wardrobe,it=ITEMS[id];
  if(typeof id!=="string"||!it||!W.own.includes(id))return {ok:false,error:"Pas dans ta garde-robe."};
- if(!STACK.includes(it.rarity))return {ok:false,error:"Cette pièce ne se revend pas."};
+ if(it.pool==="noel"||!STACK.includes(it.rarity))return {ok:false,error:"Cette pièce ne se revend pas."};
  const two=W.dup.includes(id),n=all?1+two:1,confetti=n*CONFETTI[it.rarity],gone=all||!two;
  if(two)W.dup=W.dup.filter(i=>i!==id);
  if(gone){W.own=W.own.filter(i=>i!==id);for(const k of Object.keys(W.worn))if(W.worn[k]===id)W.worn[k]=null;}

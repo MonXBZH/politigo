@@ -29,7 +29,7 @@ test("the catalogue: every id of the contract, with its kind, pool and rarity",(
   assert.deepEqual([W.ITEMS[id].kind,W.ITEMS[id].pool,W.ITEMS[id].rarity],["outfit",camp,r],id);
  assert.deepEqual([W.ITEMS.giletjaune.kind,W.ITEMS.giletjaune.pool,W.ITEMS.giletjaune.rarity],["outfit","all","rare"]);
  for(const [pool,ids] of Object.entries(SPEC.objects))for(const id of ids.split(" "))assert.equal(W.ITEMS[id]?.kind+W.ITEMS[id]?.pool,"object"+pool,id);
- assert.equal(Object.keys(W.ITEMS).length,41+54+35);
+ assert.equal(Object.keys(W.ITEMS).length,41+54+35+10);   // + the ten Advent outfits (1.12.0)
  assert.equal(W.ITEMS.baton.rarity,"mythique");assert.equal(W.ITEMS.grossesaucisse.rarity,"epique");
  for(const it of Object.values(W.ITEMS)){assert.ok(it.name&&it.desc);}
  assert.equal(W.ITEMS.camarade.name,"Le Camarade, 1917");assert.equal(W.ITEMS.blazer.desc,"Boutons dorés, écusson.");
@@ -264,4 +264,16 @@ test("1.10.0 : la boutique vend un légendaire manquant 500 confettis",()=>{
  const S=game();const l=W.poolItems("left","legendaire")[0];S.wardrobe.confetti=499;
  assert.equal(play(S,{type:"exchange",id:l}).ok,false);
  S.wardrobe.confetti=500;assert.ok(play(S,{type:"exchange",id:l}).ok);assert.equal(S.wardrobe.confetti,0);assert.ok(S.wardrobe.own.includes(l));
+});
+
+test("Advent outfits: never drawn, never exchanged, never sold, kept by sanitize",()=>{
+ for(const camp of ["left","right"])for(const r of W.RARITIES)for(const id of W.NOEL_OUTFITS)assert.ok(!W.poolItems(camp,r).includes(id),id);
+ const S=game();S.wardrobe.confetti=1000;
+ assert.equal(play(S,{type:"exchange",id:"pullmoche"}).ok,false);
+ S.wardrobe.own.push("pullmoche");S.wardrobe.worn.outfit="pullmoche";
+ const r=W.sell(S,"pullmoche",true);
+ assert.equal(r.ok,false);assert.match(r.error,/ne se revend pas/);
+ assert.ok(S.wardrobe.own.includes("pullmoche"));assert.equal(S.wardrobe.worn.outfit,"pullmoche");assert.equal(S.wardrobe.confetti,1000);
+ const o=W.sanitizeWardrobe({own:["pullmoche"],worn:{outfit:"pullmoche",object:null}});
+ assert.deepEqual(o.own,["pullmoche"]);assert.equal(o.worn.outfit,"pullmoche");
 });

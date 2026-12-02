@@ -918,7 +918,115 @@ const OBJECTS_A={
   rect(c,x-1,y,4,3,SKIN);
  }
 };
-Object.assign(OUTFIT_LOOKS,OUTFITS_L,OUTFITS_R,OUTFITS_A);Object.assign(OBJECT_LOOKS,OBJECTS_L,OBJECTS_R,OBJECTS_A);
+// ===================================================================== Advent calendar outfits (the "noel" pool)
+// The festive palette is local: it shadows RED and WHITE, which are a touch different elsewhere in this file.
+const OUTFITS_N=(()=>{
+const WHITE="#f4f7ff",RED="#c8202c",RED_D="#8e1520",PINE="#2f7d4f",PINE_D="#1f5a3a";
+const snow=(c,t,n=10)=>{for(let i=0;i<n;i++){const y=((t/55)+i*29)%64,x=((i*47)+Math.sin(t/600+i)*3+64)%64;rect(c,x,y,1,1,WHITE);}};
+const blink=(t,i,ms=400)=>Math.floor(t/ms+i)%2===0;
+return {
+ pullmoche:{coat:"#2f7d4f",shirt:"#2f7d4f",tie:null,
+  front(c){
+   for(let x=24;x<40;x++){rect(c,x,40+(x%4<2?0:1),1,1,WHITE);rect(c,x,49+(x%4<2?1:0),1,1,WHITE);}
+   for(let x=24;x<40;x+=4)rect(c,x+1,44,2,2,RED);
+   rect(c,30,43,4,1,WHITE);rect(c,31,42,2,3,WHITE);   // a little snowflake in the middle
+   rect(c,24,52,16,2,RED);
+  }},
+ bonnet:{head(c,t){
+   rect(c,21,13,23,4,WHITE);rect(c,23,6,19,7,RED);rect(c,27,3,14,4,RED);rect(c,38,2,6,3,RED_D);
+   rect(c,43+Math.round(Math.sin(t/500)),1,4,4,WHITE);   // the pompom swings
+   rect(c,22,15,3,2,"#2f5fb4");rect(c,25,15,2,2,WHITE);rect(c,27,15,2,2,RED);   // the tricolour tag
+  }},
+ guirlande:{front(c,t){
+   for(let i=0;i<18;i++){const x=23+i,y=38+Math.round(i*0.85);rect(c,x,y,1,2,"#c9d6e3");}
+   const cols=["#ff4a3a","#ffd24a","#4ad1ff","#7dff6a"];
+   for(let i=0;i<5;i++){const x=24+i*4,y=39+Math.round(i*4*0.85)+1;if(blink(t,i))rect(c,x,y,2,2,cols[i%4]);else rect(c,x,y,2,2,"#55606e");}
+  }},
+ lutin:{coat:"#3a8a4a",shirt:"#3a8a4a",tie:null,
+  front(c){
+   for(let x=23;x<41;x+=3){rect(c,x,37,3,2,RED);rect(c,x+1,39,1,1,RED);}
+   rect(c,23,46,18,2,"#5a3a24");rect(c,31,46,2,2,GOLD);
+   rect(c,30,40,1,4,"#e8e2d0");rect(c,33,40,1,4,"#e8e2d0");rect(c,29,44,6,4,WHITE);rect(c,30,45,4,1,"#2f5fb4");   // the badge
+  },
+  head(c,t){
+   rect(c,22,10,21,5,"#3a8a4a");rect(c,26,6,13,4,"#3a8a4a");rect(c,33,3,7,3,"#3a8a4a");rect(c,39,2,4,2,"#3a8a4a");
+   rect(c,21,13,23,2,RED);rect(c,43,1+(Math.floor(t/300)%2),3,3,GOLD);
+  }},
+ confiseur:{coat:"#f1ece2",shirt:"#f1ece2",tie:null,
+  front(c){
+   rect(c,25,40,14,15,WHITE);rect(c,25,40,14,1,"#d9d2c4");rect(c,28,38,1,3,"#d9d2c4");rect(c,35,38,1,3,"#d9d2c4");
+   rect(c,30,46,4,3,"#6b3a1e");rect(c,28,47,2,1,RED);rect(c,34,47,2,1,RED);   // a papillote on the apron
+  },
+  head(c){rect(c,23,9,19,5,WHITE);rect(c,22,2,21,8,WHITE);rect(c,22,2,21,1,"#e2ddd2");for(const x of [25,30,35,40])rect(c,x,3,1,6,"#e2ddd2");},
+  fx(c,t){   // papillotes rising, gold and red wrappers
+   for(let i=0;i<5;i++){const life=((t/2200)+i*0.21)%1,x=6+((i*43)%52),y=60-life*56;rect(c,x,y,3,2,"#6b3a1e");rect(c,x-1,y,1,2,i%2?RED:GOLD);rect(c,x+3,y,1,2,i%2?RED:GOLD);}
+  }},
+ sapin:{coat:PINE,shirt:PINE,tie:null,
+  front(c,t){
+   for(let y=0;y<17;y++){const w=8+Math.floor(y/2)*2;rect(c,32-w/2,38+y,w,1,(y%6)<3?PINE:PINE_D);}
+   const balls=[[29,42,RED],[35,45,GOLD],[27,49,"#4ad1ff"],[37,51,RED],[32,47,WHITE]];
+   for(const [x,y,col] of balls)rect(c,x,y,2,2,col);
+   rect(c,30,54,4,2,"#6b4426");
+  },
+  head(c,t){   // the star on top, stamped 49.3 in spirit: it shines on its own
+   const s=Math.floor(t/350)%2;rect(c,31,2,3,7,GOLD);rect(c,28,4,9,3,GOLD);rect(c,32,3,1,5,s?"#fff6c0":GOLD);
+   rect(c,29,9,7,3,PINE);
+  }},
+ renne:{coat:"#8a5a32",shirt:"#d9b88a",tie:null,
+  front(c){rect(c,29,37,6,10,"#d9b88a");rect(c,24,49,16,2,RED);rect(c,31,49,2,3,GOLD);},
+  head(c,t){
+   for(const [s,x0] of [[-1,24],[1,40]]){
+    rect(c,x0,2,2,11,"#7a5030");rect(c,x0+s*3,4,3,2,"#7a5030");rect(c,x0+s*4,1,2,4,"#7a5030");rect(c,x0-s*2,6,2,2,"#7a5030");
+   }
+   rect(c,31,24,3,3,blink(t,0,500)?"#ff2a2a":"#a8141a");   // the red nose, the whole flock follows it
+  }},
+ fouettard:{coat:"#1d1a22",shirt:"#1d1a22",tie:null,
+  back(c){rect(c,6,34,14,18,"#5a4a3a");rect(c,8,32,10,3,"#4a3a2c");rect(c,9,40,8,1,"#3a2c20");},   // the sack, over the shoulder
+  front(c,t){
+   rect(c,23,46,18,2,"#4a3622");
+   const o=Math.floor(t/250)%2;rect(c,44,40,2,6,"#c9d6e3");rect(c,46+o,38,1,4,"#c9d6e3");rect(c,43-o,38,1,4,"#c9d6e3");rect(c,43,46,4,3,RED_D);   // scissors snipping
+  },
+  head(c){rect(c,20,8,25,9,"#1d1a22");rect(c,19,15,4,14,"#1d1a22");rect(c,42,15,4,14,"#1d1a22");rect(c,24,5,17,4,"#1d1a22");},
+  fx(c,t){   // coins sucked back up into the sack
+   for(let i=0;i<5;i++){const life=((t/1600)+i*0.2)%1,x=28-life*14+((i*5)%6),y=58-life*24;rect(c,x,y,2,2,i%2?GOLD:"#b88a1e");}
+  }},
+ roimage:{coat:"#5a2a7a",shirt:"#f4c84a",tie:null,
+  back(c){rect(c,16,36,32,20,"#3e1c58");rect(c,16,55,32,2,GOLD);},
+  front(c,t){
+   rect(c,24,37,2,18,GOLD);rect(c,38,37,2,18,GOLD);
+   const cols=["#2f5fb4","#c8202c","#2f7d4f"],k=Math.floor(t/1200)%3;   // the portfolio changes colour as he walks
+   rect(c,44,44,9,7,cols[k]);rect(c,44,44,9,1,"#00000055");rect(c,47,42,3,2,"#3a2a1a");rect(c,48,47,1,1,GOLD);
+  },
+  head(c,t){
+   rect(c,23,8,19,5,GOLD);for(const x of [23,28,33,38])rect(c,x,4,3,4,GOLD);
+   for(const [x,col] of [[25,"#c8202c"],[31,"#4ad1ff"],[37,"#7dff6a"]])rect(c,x,9,2,2,col);
+   if(Math.floor(t/600)%3===0)rect(c,40,3,1,1,WHITE);
+  },
+  fx(c,t){const life=(t/3000)%1;rect(c,6+life*4,4,3,3,"#fff6c0");rect(c,5+life*4,5,5,1,"#fff6c0");rect(c,7+life*4,3,1,5,"#fff6c0");}   // the star he follows
+ },
+ perenoel:{coat:RED,shirt:RED,tie:null,
+  back(c,t){   // the hotte, overflowing with rolled promises
+   rect(c,6,30,15,22,"#7a4a26");rect(c,6,30,15,2,"#5a3418");for(let y=34;y<52;y+=4)rect(c,6,y,15,1,"#5a3418");
+   for(let i=0;i<4;i++)rect(c,7+i*4,24+(i%2)*2+Math.round(Math.sin(t/400+i)),3,7,"#f2e8cd");
+  },
+  front(c){
+   rect(c,24,37,16,2,WHITE);rect(c,31,39,2,14,WHITE);rect(c,23,46,18,3,"#1d1a22");rect(c,30,46,4,3,GOLD);rect(c,31,47,2,1,"#1d1a22");
+   rect(c,23,53,18,2,WHITE);rect(c,18,49,5,2,WHITE);rect(c,42,49,5,2,WHITE);
+  },
+  head(c,t){
+   rect(c,24,26,17,8,WHITE);rect(c,22,24,3,6,WHITE);rect(c,40,24,3,6,WHITE);rect(c,30,29,6,1,"#d9d2c4");rect(c,27,24,4,2,WHITE);rect(c,34,24,4,2,WHITE);   // the beard
+   rect(c,21,13,23,4,WHITE);rect(c,23,6,19,7,RED);rect(c,27,3,13,4,RED);rect(c,38,2,6,3,RED_D);rect(c,43+Math.round(Math.sin(t/450)),1,4,4,WHITE);
+  },
+  fx(c,t){
+   snow(c,t,12);
+   for(let i=0;i<6;i++){   // promises flying off the hotte, fading as they go
+    const life=((t/2600)+i*0.17)%1,x=12+life*46+((i*7)%9),y=26-Math.sin(life*Math.PI)*18+((i*11)%14);
+    if(life<0.8){rect(c,x,y,4,3,"#f2e8cd");rect(c,x+1,y+1,2,1,"#b9ab8c");}
+   }
+   for(let i=0;i<5;i++)if(blink(t,i,320))rect(c,10+((i*29)%46),6+((i*17)%40),1,1,GOLD);
+  }}
+};})();
+Object.assign(OUTFIT_LOOKS,OUTFITS_L,OUTFITS_R,OUTFITS_A,OUTFITS_N);Object.assign(OBJECT_LOOKS,OBJECTS_L,OBJECTS_R,OBJECTS_A);
 
 export const hasLook=id=>Object.hasOwn(OUTFIT_LOOKS,id)||Object.hasOwn(OBJECT_LOOKS,id);
 export const outfitLook=id=>typeof id==="string"&&Object.hasOwn(OUTFIT_LOOKS,id)?OUTFIT_LOOKS[id]:null;
