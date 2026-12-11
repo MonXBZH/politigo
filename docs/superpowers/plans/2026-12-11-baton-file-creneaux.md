@@ -316,3 +316,56 @@ test("successorsOf: best score first, the older account on a tie",()=>{
   2 créneaux, solo, carte du porteur avec les 3 choix, file à 2, caduc, rediffusion relancée depuis le début, bannières
   qui flottent derrière le mât. Arrêter et supprimer la pile ensuite.
 - [ ] **Step 3: Commit** `chore: 1.13.0 — changelog et libellés de la console`
+
+---
+
+### Task 9: L'Épervier plus juste (spec `docs/superpowers/specs/2026-12-11-epervier-equilibrage-design.md`)
+
+**Files:**
+- Modify: `web/minigames.mjs:206` (`TRAP`), fin de vague dans `epervier()` (~l.273-278) ; `web/rules.mjs:313` (`bonusRate`)
+- Test: `tests/duel.client.test.mjs` (jeu pas à pas via `makeKey("epervier",…)`), `tests/minigames.test.mjs:32` (valeur attendue)
+
+**Interfaces:**
+- Produces: `TRAP.presse.pts=1`, `TRAP.infiltre.pts=1` ; `MINI.epervier.bonusRate=4` ; à la fin d'une vague, plus aucun piège
+  `safe`, et au moins 3 non-pièges en attente pour la vague suivante.
+
+- [ ] **Step 1: Write the failing tests**
+  - `tests/minigames.test.mjs:32` : `[MINI.cortege.bonusRate,MINI.epervier.bonusRate]` attendu `[0.25,4]` ; `miniBonus("epervier",9)===35`.
+  - `tests/duel.client.test.mjs` : `"l'Épervier: the traps that crossed leave, the next wave has at least 3 to catch"` —
+    jeu `makeKey("epervier",{seed:7,camp:"right"})`, `g.prot` remplacé par 4 pièges `safe` (presse/infiltre) et aucun
+    autre ; avancer `g.step` jusqu'au lancement de la vague suivante ; aucun piège parmi les manifestants de la vague
+    précédente encore présents, et au moins 3 non-pièges dans `g.prot`. Un piège attrapé retire 1 point.
+- [ ] **Step 2: Run** `node --test tests/duel.client.test.mjs tests/minigames.test.mjs` — FAIL.
+- [ ] **Step 3: Implement.** Mettre à jour le commentaire « Hard caps » de `web/rules.mjs` (~l.307-309) s'il cite les pénalités.
+- [ ] **Step 4: Run** la suite client complète — PASS.
+- [ ] **Step 5: Commit** `fix(epervier): pénalités plus douces, vagues renouvelées, bonus plus vite atteint`
+
+---
+
+### Task 10: Calendrier de l'Avent — rattrapage des cases oubliées (spec `docs/superpowers/specs/2026-12-11-avent-rattrapage-design.md`)
+
+**Files:**
+- Modify: `web/rules.mjs` (`adventBlock` ~l.502, `case "advent"` ~l.782), `web/noelui.mjs` (`adventCells` ~l.30), `web/app.js` (`adventOpen` ~l.1856, `renderAdvent`)
+- Test: `tests/noel.client.test.mjs`
+
+**Interfaces:**
+- Produces:
+  - `adventBlock(S,event="",day=null) -> string` : `day` null = la case du jour (comportement actuel, sauf qu'après le 24
+    décembre le message reste « fini » seulement pour la case du jour). `day` entier : "" si on est en décembre (mois 12
+    du jeu), `1 ≤ day ≤ 24`, `day < jour actuel` (ou tout jour 1-24 après le 24), et non ouverte cette année ; sinon un
+    message (« Cette case n'est pas encore ouverte. », « Cette case est déjà ouverte. », « Le calendrier est fini :
+    rendez-vous en décembre prochain. » le 1er janvier).
+  - Action `{type:"advent", day?}` : `day` absent → aujourd'hui ; présent mais pas un entier → refus. Ouvre `day`, même
+    cadeau `ADVENT[day-1]`, mêmes tenues (`WR.adventOutfits`), même journal. Le serveur relaie déjà l'action à `R.act` :
+    vérifier dans `server/server.mjs` que le champ `day` passe (sinon l'ajouter à la validation de l'action).
+  - `adventCells(...)` : chaque cellule `missed` porte `canOpen:true` (pendant décembre seulement) ; `note` : « Touche la
+    case du jour pour l'ouvrir. Une case oubliée se rattrape jusqu'au 31 décembre. » (et une variante après le 24 : « Les
+    24 cases sont passées : tes cases oubliées se rattrapent jusqu'au 31 décembre. »).
+  - Client : toucher une case `missed` envoie `{type:"advent",day}`.
+
+- [ ] **Step 1: Write the failing tests** (`tests/noel.client.test.mjs`) : le 11 décembre, case 5 non ouverte → s'ouvre
+  avec son cadeau ; une seconde fois → refus « déjà ouverte » ; case 12 → refus « pas encore » ; `day:"5"` → refus ; le
+  27 décembre, case 20 oubliée → s'ouvre ; le 1er janvier → refus ; ouvrir 5 cases oubliées d'un coup donne les tenues
+  dues (`opened.length ≥ 2i`) ; `adventCells` marque `canOpen` sur les `missed` le 11 décembre, pas le 1er janvier.
+- [ ] **Step 2: Run** `node --test tests/noel.client.test.mjs` — FAIL ; **Step 3: Implement** ; **Step 4: Run** la suite client complète et `bash tests/run-server.sh tests/news.test.mjs` (ou le fichier serveur qui couvre l'Avent) — PASS.
+- [ ] **Step 5: Commit** `feat(avent): rattrapage des cases oubliées du mois`

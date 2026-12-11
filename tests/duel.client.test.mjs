@@ -135,6 +135,19 @@ test("the Manif games are dealt by the server's seed: same seed, same game; Math
  }
 });
 
+test("l'Épervier: the traps that crossed leave, the next wave has at least 3 to catch",()=>{
+ const g=makeKey("epervier",{seed:7,camp:"right"});g.target=[g.x,g.y];
+ g.waveT=0;g.wave=1;g.prot=["presse","infiltre","presse","infiltre"].map((kind,i)=>({x:500,y:200+i*30,kind,look:"plain",state:"safe",side:1,zig:0,delay:0,throwAt:Infinity}));
+ let now=100;for(let i=0;i<5&&!g.waveT;i++)g.step(now+=16,.0167);
+ assert.ok(g.waveT,"wave over");
+ assert.equal(g.prot.filter(m=>m.state==="safe"&&["presse","infiltre"].includes(m.kind)).length,0,"no trap kept");
+ assert.ok(g.prot.filter(m=>!["presse","infiltre"].includes(m.kind)).length>=3,"3 to catch");
+ g.prot=[{x:g.x,y:g.y,kind:"presse",look:"presse",state:"run",side:0,zig:0,delay:0,speed:0,throwAt:Infinity}];g.points=5;g.waveT=Infinity;g.step(now+=16,.0167);
+ assert.equal(g.points,4,"a trap costs 1");
+ g.prot=[{x:g.x,y:g.y,kind:"infiltre",look:"plain",state:"run",side:0,zig:0,delay:0,speed:0,throwAt:Infinity}];g.step(now+=16,.0167);
+ assert.equal(g.points,3,"a trap costs 1");
+});
+
 test("L'Épervier: an incident report on the ground gives a life back, never above the start, and goes away",()=>{
  const g=makeKey("epervier",{seed:7,camp:"right"});g.target=[g.x,g.y];
  let now=100;
