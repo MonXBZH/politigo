@@ -209,3 +209,61 @@ test("a slot that falls back to the choice and is booked again reminds again",as
  assert.equal((await bat(A,{op:"pick",id,slot:s1})).status,200);await soon();
  assert.ok(await until(()=>rowOf(id).data.reminded===true,8000),"reminded again");
 });
+
+// ---- the lapsed duel (1.13.0): the penalty, the successor, the queue behind the staff
+const holder=()=>db.prepare("SELECT player_id FROM mythics WHERE item='baton'").get()?.player_id??null;
+const flameOf=n=>JSON.parse(db.prepare("SELECT state FROM players WHERE name=?").get(n).state).flame.pts;
+const expire=id=>patch(id,x=>{x.expires=Date.now()-1000;});
+
+test("a lapsed duel: -25 % at least 50, the staff stays",async()=>{
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const c=X[0],{id}=await toWait(c);
+ await down(()=>expire(id));
+ assert.ok(await until(()=>statusOf(c)==="lapsed",8000),"lapsed");
+ const row=rowOf(id);assert.equal(row.winner,null);assert.ok(row.resolved);
+ assert.ok(Math.abs(flameOf(A.name)-300)<5,`Flamme ${flameOf(A.name)}`);assert.equal(holder(),idOf(A.name));
+ const r=await bat(c,{op:"challenge"});assert.equal(r.status,200,"the same day, a new challenge: "+JSON.stringify(r.json));
+ // a low Flamme loses the 50 floor, not the quarter
+ await clear();await down(()=>edit(A.name,S=>{S.flame.pts=210;}));
+ const c2=X[1],w=await toWait(c2);await down(()=>expire(w.id));
+ assert.ok(await until(()=>statusOf(c2)==="lapsed",8000));assert.ok(Math.abs(flameOf(A.name)-160)<5,`Flamme ${flameOf(A.name)}`);assert.equal(holder(),idOf(A.name));
+});
+
+test("a lapse under 150 picks the best eligible player, never the old bearer; none: the urn",async()=>{
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const [sx,sy,sz]=[C1,C2,C3],c=X[2],{id}=await toWait(c);
+ // sx and sy wait in the queue behind the head
+ for(const w of [sx,sy]){const r=await bat(w,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));await solo(w,r.json.duel.id);assert.equal(statusOf(w),"queued");}
+ const sxRow=rowsOf(sx).at(-1).id,syRow=rowsOf(sy).at(-1).id,ago=ms=>Date.now()-ms;
+ await down(()=>{
+  edit(A.name,S=>{S.flame.pts=190;S.xp=99999;});   // the old bearer has the best score: still never chosen
+  edit(sx.name,S=>{S.xp=5000;S.flame.pts=400;});edit(sy.name,S=>{S.xp=9000;S.flame.pts=400;});edit(sz.name,S=>{S.xp=9000;S.flame.pts=150;});
+  const seen=db.prepare("UPDATE players SET last_seen=? WHERE name=?");seen.run(ago(36e5),sx.name);seen.run(ago(3*864e5),sy.name);seen.run(ago(0),sz.name);
+  db.prepare("UPDATE activity SET ua='browser'").run();   // scripted players are "non-browser": not clean for the staff
+  expire(id);
+ });
+ assert.ok(await until(()=>holder()===idOf(sx.name),8000),"the best eligible one holds the staff");
+ assert.equal(rowOf(id).status,"lapsed");
+ assert.ok((await (await A.call("GET","/api/board")).json).feed.some(e=>/a choisi/.test(e.text)&&e.text.includes(sx.name)&&e.text.includes(A.name)),"the feed says it");
+ assert.equal(rowOf(sxRow).status,"void","his own challenge is void");
+ assert.equal(rowOf(syRow).bearer,idOf(sx.name));
+ assert.ok(await until(()=>rowOf(syRow).status==="b_wait",8000),"the queue follows: sy at the head against the new bearer");
+ // nobody eligible: the urn
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=190;});giveStaff(A.name);});
+ const c4=X[3],w=await toWait(c4);
+ await down(()=>{db.prepare("UPDATE players SET last_seen=?").run(ago(5*864e5));expire(w.id);});
+ assert.ok(await until(()=>statusOf(c4)==="lapsed"&&holder()===null,8000),"the urn");
+});
+
+test("the queue follows the staff",async()=>{
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=400;});for(const w of [C1,C2,C3])edit(w.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const a=await bat(C1,{op:"challenge"});await solo(C1,a.json.duel.id);assert.equal(statusOf(C1),"b_wait");
+ for(const w of [C2,C3]){const r=await bat(w,{op:"challenge"});await solo(w,r.json.duel.id);assert.equal(statusOf(w),"queued");}
+ // the bearer played nothing: the replay is over, the challenger wins on the real path
+ const i1=a.json.duel.id;
+ await down(()=>{db.prepare("UPDATE baton_duels SET status='scheduled',replay_at=?,ends_at=? WHERE id=?").run(Date.now()-2000,Date.now()-1000,i1);patch(i1,x=>{x.data.replayed=true;});});
+ assert.ok(await until(()=>holder()===idOf(C1.name),8000),"C1 holds the staff");
+ assert.equal(rowOf(i1).winner,idOf(C1.name));
+ assert.ok(await until(()=>statusOf(C2)==="b_wait",8000),"C2 is at the head");
+ for(const w of [C2,C3])assert.equal(rowsOf(w).at(-1).bearer,idOf(C1.name),`${w.name} now aims at C1`);
+});

@@ -247,16 +247,18 @@ test("the timing checks, a flagged part held for the admin, the judgement",async
  assert.ok((await adm({cmd:"audit"})).items.some(x=>x.cmd==="baton-judge"&&x.target===`#${held}`));
 });
 
-test("the bearer silent for 24 h: the challenger takes the staff",async()=>{
+test("the bearer silent for 24 h: lapsed, the staff stays",async()=>{
   const r=await bat(E,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));const id=r.json.duel.id;
  assert.equal(r.json.baton.duel.status,"c_play","the bearer is offline: deferred");
  for(let n=0;n<BD.rounds;n++)await playRound(E,id,n,{...STRONG,seed:70+n});
  assert.equal(duelRow(id).status,"b_wait",JSON.stringify(duelRow(id)));
+ const holds=holder(),flame=JSON.parse(db.prepare("SELECT state FROM players WHERE id=?").get(holds).state).flame.pts;
  await down(()=>db.prepare("UPDATE baton_duels SET expires=? WHERE id=?").run(Date.now()-1000,id));
- assert.ok(await until(()=>holder()===idOf(E.name),8000),JSON.stringify({row:duelRow(id),holder:holder(),err:proc.err.slice(-2000)}));
- const row=duelRow(id);assert.equal(row.status,"forfeit");assert.equal(row.winner,idOf(E.name));
- assert.ok((await me(E)).state.wardrobe.own.includes("baton"));assert.ok(!(await me(C)).state.wardrobe.own.includes("baton"));
- assert.deepEqual((await me(obs)).baton.duel.result,{winner:"c",how:"forfeit"});
+ assert.ok(await until(()=>duelRow(id).status==="lapsed",8000),JSON.stringify({row:duelRow(id),holder:holder(),err:proc.err.slice(-2000)}));
+ const row=duelRow(id);assert.equal(row.winner,null);assert.equal(holder(),holds,"the staff stays");
+ assert.ok(JSON.parse(db.prepare("SELECT state FROM players WHERE id=?").get(holds).state).flame.pts<flame,"the penalty");
+ assert.ok(!(await me(E)).state.wardrobe.own.includes("baton"));
+ await down(()=>giveStaff(E.name));   // the next test needs E to carry it
 });
 
 test("a Flamme under 200 warns the bearer once, under 150 it sends the staff back to the urn",async()=>{

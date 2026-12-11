@@ -1303,6 +1303,9 @@ const bq={
  of:db.prepare("SELECT * FROM baton_duels WHERE challenger=? OR bearer=? ORDER BY id DESC LIMIT 5"),
  held:db.prepare("SELECT * FROM baton_duels WHERE status='held' ORDER BY id DESC LIMIT 50"),
  flaggedOf:db.prepare("SELECT * FROM baton_duels WHERE flags IS NOT NULL AND created>? AND (challenger=? OR bearer=?) ORDER BY id DESC LIMIT 20"),
+ // The queue follows the staff: the waiting challengers now aim at the new bearer.
+ rebear:db.prepare("UPDATE baton_duels SET bearer=? WHERE id=?"),
+ waiting:db.prepare("SELECT * FROM baton_duels WHERE status IN ('c_play','queued') AND bearer=? ORDER BY id"),
  move:db.prepare("UPDATE mythics SET player_id=?,t=?,deaths=?,warned=0 WHERE item=? AND player_id=?"),
  setDeaths:db.prepare("UPDATE mythics SET deaths=? WHERE item=?"),
  setWarned:db.prepare("UPDATE mythics SET warned=? WHERE item=?"),
@@ -1479,7 +1482,7 @@ function voidBaton(d,now,feed){
 }
 // The winner takes the staff from the loser, in one transaction (the row and both wardrobes); he chooses to wear it.
 let batonBusy=false;
-function transferBaton(from,to,now){
+function transferBaton(from,to,now,how="duel"){
  const f=players.get(from),t=players.get(to);if(!t)throw new Error(`player ${to} is gone`);
  const keep=[f?.state,t.state];batonBusy=true;
  db.exec("BEGIN");
@@ -1492,11 +1495,14 @@ function transferBaton(from,to,now){
  finally{batonBusy=false;}
  cleanCache.delete(from);
  const fn=f?.name??"?";
- feedLine(t.name,"mythic",`⚔️ ${t.name} a arraché le Bâton de feu des Apprix à ${fn} !`);
+ const pick=how==="successor";
+ feedLine(t.name,"mythic",pick?`🔥 Le Bâton de feu a choisi ${t.name} : ${fn} l'a laissé s'éteindre.`:`⚔️ ${t.name} a arraché le Bâton de feu des Apprix à ${fn} !`);
  broadcast("mythic",{name:t.name,camp:t.state.camp,from:fn});
- pushOthers([to],`⚔️ Le Bâton de feu a changé de mains : ${t.name} l'a arraché à ${fn} !`,"mythic");
- audit("server","mythic-transfer",t.name,`Bâton de feu arraché à ${fn} : Flamme ${Math.floor(t.state.flame?.pts??0)} · compte de ${Math.floor((now-t.created)/864e5)} jours`);
- console.log(`player ${to} took the Bâton de feu from player ${from}`);
+ pushOthers([to],pick?`🔥 Le Bâton de feu a choisi ${t.name} : ${fn} l'a laissé s'éteindre.`:`⚔️ Le Bâton de feu a changé de mains : ${t.name} l'a arraché à ${fn} !`,"mythic");
+ audit("server",pick?"mythic-successor":"mythic-transfer",t.name,`Bâton de feu ${pick?"passé par le choix du Bâton":"arraché"} à ${fn} : Flamme ${Math.floor(t.state.flame?.pts??0)} · compte de ${Math.floor((now-t.created)/864e5)} jours`);
+ console.log(`player ${to} took the Bâton de feu from player ${from} (${how})`);
+ // The new bearer's own challenge is void; the others now aim at him.
+ for(const row of bq.waiting.all(from)){try{if(row.challenger===to)voidBaton(bLoad(row),now);else{bq.rebear.run(to,row.id);batonChanged(bLoad(row));}}catch(e){console.error(`baton duel ${row.id}:`,e);}}
  batonCheck(t,now);
 }
 // Back in the urn (death, Flamme under 150, the owner's reset, the bearer's account deleted): any open duel is void.
@@ -1538,8 +1544,33 @@ function backToWait(d,now,why){
  d.status="b_wait";delete d.data.lobby;delete d.data.slot;delete d.data.reminded;d.data.ready={c:false,b:false};d.expires=Math.max(d.data.due??0,now+BD.slotGrace);
  bSave(d);batonChanged(d);notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${why} Choisis un autre créneau ou joue contre son fantôme.`,tag:"baton",url:"/"});
 }
-// Placeholder until the lapse (the challenger came alone to a booked slot) gets its penalty.
-function batonLapse(d,now){d.status="lapsed";d.resolved=now;d.expires=null;bSave(d);batonChanged(d);batonPromote(now);}
+// The bearer did not answer in time (or missed her slot): the duel lapses, she loses a quarter of her Flamme (at least 50).
+// Under keepFlame the staff goes to the best eligible player seen lately, else the urn; batonBusy keeps batonCheck from
+// sending it to the urn before we have looked for a successor.
+function batonLapse(d,now){
+ d.status="lapsed";d.winner=null;d.resolved=now;d.expires=null;bSave(d);
+ const b=players.get(d.bearer),bn=nameOf(d.bearer),cn=nameOf(d.challenger);let lost=0,left=Infinity;
+ if(b&&q.mythicOf.get(MYTHIC)?.player_id===b.id){
+  const keep=b.state;batonBusy=true;
+  try{update(b,S=>{const was=S.flame?.pts??0;if(!S.flame)return false;S.flame.pts=D.lapseFlame(was);lost=Math.round(was-S.flame.pts);left=S.flame.pts;});}
+  catch(e){b.state=keep;console.error(`baton duel ${d.id}: the penalty failed`,e);}
+  finally{batonBusy=false;}
+ }
+ notify(d.bearer,{title:"PolitiGo",body:`⏳ Duel caduc : −${lost} de Flamme.`,tag:"baton",url:"/"});
+ notify(d.challenger,{title:"PolitiGo",body:`⏳ ${bn} n'a pas répondu : le duel est caduc, tu peux relancer un défi.`,tag:"baton",url:"/"});
+ feedLine(cn,"baton",`⏳ ${bn} n'a pas répondu au défi de ${cn} : duel caduc, le Bâton de feu reste en place.`);
+ if(left<BD.keepFlame){
+  const cands=[...players.values()].filter(o=>o.id!==d.bearer&&!o.suspended&&now-(o.lastSeen??0)<=BD.successorSeen&&!canChallenge(o,now)).map(o=>({id:o.id,score:R.score(o.state),created:o.created}));
+  let moved=false;
+  for(const id of D.successorsOf(cands)){
+   if(!mythicClean(players.get(id),now))continue;
+   try{transferBaton(d.bearer,id,now,"successor");moved=true;}catch(e){console.error(`baton duel ${d.id}: no successor`,e);}
+   break;
+  }
+  if(!moved)releaseBaton(d.bearer,"flame");
+ }
+ batonChanged(d);batonPromote(now);
+}
 function lobbyOpen(d,lobby,at){d.status="live";d.data.lobby=lobby;d.data.ready={c:false,b:false};d.expires=at+BD.slotWait;bSave(d);batonChanged(d);}
 // Both are in the room: a fresh seed (the challenger's solo is not replayed) and the live duel proper.
 function lobbyStart(d){
@@ -1651,7 +1682,7 @@ function batonStep(d,now){
  }
  if(d.status==="invited"&&now>=d.expires){d.status="c_play";d.mode="deferred";d.expires=now+BD.soloMs;bSave(d);return batonChanged(d);}
  if(d.status==="c_play"&&now>=d.expires)return voidBaton(d,now,`${nameOf(d.challenger)} a abandonné son défi.`);
- if(d.status==="b_wait"&&now>=d.expires){d.data.forfeit=true;return batonResolve(d,now);}
+ if(d.status==="b_wait"&&now>=d.expires)return batonLapse(d,now);
  if(d.status==="b_play"&&now>=d.expires)return batonSchedule(d,now);
  if(d.status==="live"&&r&&r.start==null&&d.expires!=null&&now>=d.expires){startRound(d,now);bSave(d);return;}
  if(PLAYING.has(d.status)){batonReferee(d,now);if(d.status==="live")batonSpectate(d,now);return;}
