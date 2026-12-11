@@ -1853,17 +1853,18 @@ function renderWardrobe(body,set){
 // ---------- the Advent calendar (Trêve des confiseurs: rules.mjs "advent", noelui.mjs adventCells) ----------
 // adventSaid: what the line under the grid says until the sheet is reopened, {day} after opening a box, {msg} otherwise.
 let adventSaid=null;
-async function adventOpen(){
- const r=await send({type:"advent"});        // a refusal is toasted by send()
+async function adventOpen(day){
+ const r=await send(day?{type:"advent",day}:{type:"advent"});        // a refusal is toasted by send()
  if(!r)return;
  adventSaid=r.ok&&Number.isInteger(r.day)?{day:r.day}:{msg:r.error||"La case ne s'ouvre pas pour l'instant."};
  if(sheetKind==="advent"&&!$("#sheet").hidden)liveSheet(true);
 }
 function adventTap(c,v){
  if(c.state==="today"&&v.canOpen){adventOpen();return;}
+ if(c.canOpen){adventOpen(c.day);return;}   // a missed box of December
  const g=adventGiftText(c.day);
  adventSaid={msg:c.state==="open"?`Case ${c.day}, déjà ouverte : ${g.text} (${g.pay})`
-  :c.state==="missed"?`Case ${c.day} : oubliée. Pas de rattrapage, reviens chaque jour !`
+  :c.state==="missed"?`Case ${c.day} : oubliée : le calendrier est fini.`
   :`Case ${c.day} : patience, elle s'ouvre le ${c.day} décembre.`};
  liveSheet(true);
 }

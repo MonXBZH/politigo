@@ -182,3 +182,26 @@ test("advent outfits: a new year gives nothing again",()=>{
  n.S.advent={y:2025,opened:[1]};
  const r=openAt(n.S,n.now);assert.deepEqual(r.outfits,[]);assert.equal(n.S.wardrobe.confetti,c);assert.deepEqual(n.S.wardrobe.dup,[]);
 });
+
+// ---------- catching up missed boxes (1.13.0)
+const openDayNo=(S,day)=>R.act(S,{type:"advent",day},{now:S.vclock,event:"noel"});
+test("advent catch-up: a missed box opens once with its own gift; the future, junk and 1 January are refused",()=>{
+ const {S,now}=atAdvent(2026,12,11);S.moral=50;
+ const r=openDayNo(S,5);assert.equal(r.ok,true);assert.equal(r.day,5);assert.deepEqual(r.gift,R.ADVENT[4]);
+ assert.deepEqual(S.advent,{y:2026,opened:[5]});
+ assert.match(openDayNo(S,5).error,/déjà ouverte/);
+ assert.match(openDayNo(S,12).error,/pas encore/);
+ assert.match(openDayNo(S,11).error,/pas encore/);   // today's box is opened without a day
+ for(const d of ["5",5.5,0,25,null,NaN])assert.equal(openDayNo(S,d).ok,false,String(d));
+ assert.equal(openAt(S,now).ok,true);assert.deepEqual(S.advent.opened,[5,11]);
+ const j=atAdvent(2027,1,1);j.S.advent={y:2026,opened:[]};
+ assert.match(openDayNo(j.S,5).error,/décembre prochain/);assert.equal(j.S.advent.opened.length,0);
+});
+test("advent catch-up: still possible after the 24th, and five boxes at once pay the outfits due",()=>{
+ const {S}=atAdvent(2026,12,27);
+ assert.equal(openDayNo(S,20).ok,true);assert.match(R.adventBlock(S,"noel"),/Saint-Sylvestre/);
+ const a=atAdvent(2026,12,11);let outfits=[];
+ for(let d=1;d<=5;d++)outfits=outfits.concat(openDayNo(a.S,d).outfits);
+ assert.deepEqual(outfits,["pullmoche","bonnet"]);
+ assert.equal(WN.NOEL_OUTFITS.filter(i=>a.S.wardrobe.own.includes(i)).length,2);
+});
