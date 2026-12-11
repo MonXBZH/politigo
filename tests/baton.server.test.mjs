@@ -16,7 +16,7 @@ import {BD,rng,verdict} from "../web/duel.mjs";
 
 const PORT=3977,K=5;
 let dir,LOG,SOCK,proc,db;
-const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_ADMIN_SOCKET:SOCK,POLITIGO_BATON_SPEED:String(K),POLITIGO_BATON_REPLAY_MS:"1500"});
+const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_ADMIN_SOCKET:SOCK,POLITIGO_BATON_SPEED:String(K)});
 const ep=c=>`b-${c.name.replace(/\W/g,"")}`;
 const pushes=c=>readFileSync(LOG,"utf8").split("\n").filter(Boolean).filter(l=>JSON.parse(l).url===FCM+ep(c)).length;
 const me=async c=>(await c.call("GET","/api/me")).json;
@@ -168,13 +168,14 @@ test("a live duel: the strong challenger takes the staff from the weak bearer",a
  const vb=(await me(B)).baton;assert.equal(vb.mine,true);assert.deepEqual(vb.duel.result,{winner:"c",how:"duel"});assert.deepEqual(vb.duel.wins,[overs.length,0]);
  // Every screen hears the state change; the replay of a live duel is public at once, and agrees with the referee.
  assert.ok(got(sObs,"baton").some(e=>e.kind==="state"&&e.baton.duel?.status==="done"&&!("role" in e.baton.duel)&&!("can" in e.baton)));
- const w=(await obs.call("GET","/api/baton/watch")).json.watch;
- assert.equal(w.kind,"replay");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.deepEqual(verdict(w.seed,w.rounds).wins,[overs.length,0]);
+ const w=(await obs.call("GET","/api/baton/watch?id="+live)).json.watch;
+ assert.equal(w.kind,"replay");assert.equal(w.live,true);assert.equal(verdict(w.seed,w.rounds).winner,0);assert.deepEqual(verdict(w.seed,w.rounds).wins,[overs.length,0]);
+ assert.equal((await obs.call("GET","/api/baton/watch")).json.watch,null,"no live duel any more: nothing without an id");
  const al=await adm({cmd:"alerts"});assert.ok(al.items.some(x=>x.key===`mythic:baton:${idOf(B.name)}`),"the admin sees the new bearer");
 });
 
 let deferred;
-test("a deferred duel: the challenger alone, the bearer against his ghost, the replay, then the staff moves",async t=>{
+test("a deferred duel: the challenger alone, the bearer against his ghost, resolved at once, the replay on demand",async t=>{
  const sC=await opened(C);t.after(()=>sC.close());
  sObs=await opened(obs);
  const r=await bat(C,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));deferred=r.json.duel.id;
@@ -191,22 +192,23 @@ test("a deferred duel: the challenger alone, the bearer against his ghost, the r
  let opp=0;
  for(let n=0;n<BD.rounds;n++){const x=await playRound(B,deferred,n,{...WEAK,seed:40+n});opp+=x.opp.length;assert.equal(x.over.w,0);if(!x.over.next)break;}
  assert.ok(opp>20,"the ghost's presses reach her");
- const row=duelRow(deferred);assert.equal(row.status,"scheduled");assert.ok(row.replay_at>Date.now()-2000&&row.ends_at>row.replay_at);
- // She knows, he does not, nor anyone: no seed, no recordings before the replay.
+ // The bearer has played: resolved at once, the staff has moved, the result is public and the replay is on demand.
+ assert.ok(await until(()=>holder()===idOf(C.name),8000),"the staff moves as soon as the bearer has played");
+ assert.equal(duelRow(deferred).status,"done");assert.equal(duelRow(deferred).winner,idOf(C.name));
  assert.deepEqual((await me(B)).baton.duel.result,{winner:"c",how:"duel"});
- const vc=(await me(C)).baton.duel;assert.equal(vc.result,null);assert.equal(vc.wins,null);
+ const vc=(await me(C)).baton.duel;assert.deepEqual(vc.result,{winner:"c",how:"duel"});assert.ok(Array.isArray(vc.wins));
  assert.equal((await bat(C,{op:"play",id:deferred,n:0,up:0,presses:[]})).status,422,"his rounds are closed to him now");
- const w0=(await obs.call("GET","/api/baton/watch")).json.watch;
- if(Date.now()<row.replay_at){assert.equal(w0.kind,"scheduled");assert.ok(!("seed" in w0)&&!("rounds" in w0));}
- assert.ok((await feed(obs)).some(e=>e.kind==="baton"&&/^📺 Le duel pour le Bâton de feu sera rediffusé (ce soir|demain soir) à 21 h : Defi C contre Defi B\.$/.test(e.text)));
- assert.ok(await until(()=>got(sObs,"baton").some(e=>e.kind==="replay"&&e.id===deferred),5000),"the replay starts for everyone");
- const w=(await obs.call("GET","/api/baton/watch")).json.watch;
- assert.equal(w.kind,"replay");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.equal(w.rounds[0].c.length>0,true);
- assert.equal((await bat(obs,{op:"cheer",e:"fire",side:0})).status,200,"cheers during the replay");
- assert.equal(holder(),idOf(B.name),"nothing moves before the replay's end");
- assert.ok(await until(()=>holder()===idOf(C.name),60000),"the staff moves at the replay's end");
- assert.equal(duelRow(deferred).status,"done");
- assert.deepEqual((await me(obs)).baton.duel.result,{winner:"c",how:"duel"});
+ assert.ok(!(await feed(obs)).some(e=>/rediffusé/.test(e.text)),"no announced replay any more");
+ const w=(await obs.call("GET","/api/baton/watch?id="+deferred)).json.watch;
+ assert.equal(w.kind,"replay");assert.equal(w.id,deferred);assert.equal(w.live,false);assert.equal(w.status,"done");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.equal(w.rounds[0].c.length>0,true);
+ const rp=(await me(obs)).baton.replays;assert.equal(rp[0].id,deferred);assert.deepEqual(Object.keys(rp[0]).sort(),["b","c","id","live","resolved"]);assert.equal(rp[0].live,false);
+ assert.ok(rp.some(x=>x.id===live&&x.live===true));
+ assert.equal((await obs.call("GET","/api/baton/watch?id=999999")).json.watch,null);
+ assert.equal((await obs.call("GET","/api/baton/watch?id=abc")).json.watch,null);
+ assert.equal((await bat(obs,{op:"cheer",e:"fire",side:0})).json.error,"Aucun duel à encourager pour l'instant.","cheers only during a live duel");
+ // Older than the replay window: gone from the list and from the watch.
+ await down(()=>db.prepare("UPDATE baton_duels SET resolved=? WHERE id=?").run(Date.now()-(BD.replaysDays+1)*864e5,deferred));
+ assert.equal((await obs.call("GET","/api/baton/watch?id="+deferred)).json.watch,null);assert.ok(!(await me(obs)).baton.replays.some(x=>x.id===deferred));
 });
 
 let held;

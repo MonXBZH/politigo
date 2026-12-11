@@ -11,7 +11,7 @@ import {join} from "node:path";
 import {boot,stop,player,until,sleep} from "./server-helpers.mjs";
 import {BD,rng} from "../web/duel.mjs";
 
-const PORT=3978,K=5;
+const PORT=3808,K=5;
 let dir,LOG,proc,db;
 const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_BATON_SPEED:String(K)});
 const me=async c=>(await c.call("GET","/api/me")).json;
@@ -266,4 +266,21 @@ test("the queue follows the staff",async()=>{
  assert.equal(rowOf(i1).winner,idOf(C1.name));
  assert.ok(await until(()=>statusOf(C2)==="b_wait",8000),"C2 is at the head");
  for(const w of [C2,C3])assert.equal(rowsOf(w).at(-1).bearer,idOf(C1.name),`${w.name} now aims at C1`);
+});
+
+test("old rows at boot: a scheduled replay is resolved, an old invited goes on",async()=>{
+ // scheduled (the old model's replay still to come, the bearer played nothing): the challenger wins on the real path
+ await clear();await down(()=>{for(const w of [A,X[0],X[1],X[2]])edit(w.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const {id}=await toWait(X[0]);
+ await down(()=>db.prepare("UPDATE baton_duels SET status='scheduled',replay_at=?,ends_at=?,expires=NULL WHERE id=?").run(Date.now()-2000,Date.now()-1000,id));
+ assert.ok(await until(()=>holder()===idOf(X[0].name),8000),"resolved at boot, the staff moved");
+ assert.equal(rowOf(id).status,"done");assert.equal(rowOf(id).winner,idOf(X[0].name));
+ // invited without the room (the old model): no solo played goes back to c_play, a solo played waits for the bearer
+ await clear();await down(()=>giveStaff(A.name));
+ const fresh=await bat(X[1],{op:"challenge"}),a=fresh.json.duel.id;assert.equal(fresh.status,200,JSON.stringify(fresh.json));
+ const b=(await toWait(X[2])).id;
+ await down(()=>{db.prepare("UPDATE baton_duels SET status='invited',expires=? WHERE id IN (?,?)").run(Date.now()+864e5,a,b);});
+ assert.ok(await until(()=>rowOf(a).status==="c_play"&&rowOf(b).status==="b_wait",8000),"c_play without rounds, b_wait with them");
+ assert.equal(rowOf(a).mode,"deferred");assert.ok(Math.abs(rowOf(a).expires-(Date.now()+BD.soloMs))<60e3);
+ assert.ok(Math.abs(rowOf(b).expires-(Date.now()+BD.answerMs))<60e3,"24 h to answer");
 });

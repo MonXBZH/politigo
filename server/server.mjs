@@ -82,11 +82,10 @@ if(MARKET_MIN_AGE!==MK.MARKET.minAgeMs)console.warn(`Brocante test setting activ
 // La Nuit du collage opens at level 3; the knob can only lower it (tests).
 const WALL_LEVEL=3,WALL_MIN_LEVEL=knob(env.POLITIGO_WALL_MIN_LEVEL,WALL_LEVEL);
 if(WALL_MIN_LEVEL!==WALL_LEVEL)console.warn(`Collage test setting active: level ${WALL_MIN_LEVEL}+ (normal: ${WALL_LEVEL}).`);
-// The Duel du Bâton on a test server: its rounds' clock runs this many times faster, and a deferred duel is replayed this
-// long after the bearer's part instead of at the next 21:00. Never set on a real server (said at start).
+// The Duel du Bâton on a test server: its rounds' clock runs this many times faster.
+// Never set on a real server (said at start).
 const BATON_K=Math.max(1,Math.min(20,Math.floor(Number(env.POLITIGO_BATON_SPEED))||1));
-const BATON_REPLAY_MS=env.POLITIGO_BATON_REPLAY_MS?Math.max(0,Number(env.POLITIGO_BATON_REPLAY_MS)||0):null;
-if(BATON_K!==1||BATON_REPLAY_MS!==null)console.warn(`Bâton duel test settings active: clock x${BATON_K}, replay ${BATON_REPLAY_MS===null?"at 21:00":`${BATON_REPLAY_MS} ms after the bearer's part`}.`);
+if(BATON_K!==1)console.warn(`Bâton duel test setting active: clock x${BATON_K}.`);
 // A turn is void past the debate, its countdown and the same grace as the solo mini-games.
 // The longest turn: the clock plus every right answer's gain, the countdown and the grace.
 const DUEL_LEAD_MS=R.DEBATE.intro+R.MINI_RULES.graceSeconds*1000,DUEL_TURN_MS=R.MINI.debate.ms+R.DEBATE.maxPoints*R.DEBATE.gain+DUEL_LEAD_MS;
@@ -1284,8 +1283,8 @@ function missionDue(p){
 // takes the presses in small batches (never ahead of time, never rewriting the past) and reveals the chart a few
 // seconds ahead. A round's times are ms from its start; BATON_K speeds the clock on a test server only.
 const BD=D.BD,BATON_OPEN=["invited","live","c_play","queued","b_wait","booked","b_play","scheduled","held"],PLAYING=new Set(["live","c_play","b_play"]);
-// The duel that engages the bearer (one at a time). "scheduled" (the replay still to come, the staff not moved yet) goes until the new flow drops it.
-const HEAD=["b_wait","booked","invited","live","b_play","held","scheduled"],IN=l=>l.map(s=>`'${s}'`).join(",");
+// The duel that engages the bearer (one at a time). "scheduled" (the old model's replay) stays in BATON_OPEN only so that batonStep resolves it at boot.
+const HEAD=["b_wait","booked","invited","live","b_play","held"],IN=l=>l.map(s=>`'${s}'`).join(",");
 const SILENT_MS=2000,BATON_TICK=500;   // a side silent for 2 s is taken as pressing nothing; the referee's own pace
 const bq={
  insert:db.prepare("INSERT INTO baton_duels(challenger,bearer,seed,mode,status,created,expires,data) VALUES(?,?,?,?,?,?,?,?)"),
@@ -1294,7 +1293,8 @@ const bq={
  // What a screen shows: the player's own open duel, else the head, else the last one resolved within 24 h.
  mineOpen:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) AND (challenger=? OR (bearer=? AND status IN (${IN(HEAD)}))) ORDER BY id LIMIT 1`),
  head:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(HEAD)}) ORDER BY id LIMIT 1`),
- recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? ORDER BY id DESC LIMIT 1"),
+ recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? AND status NOT IN ('void','lapsed','annulled') ORDER BY id DESC LIMIT 1"),
+ replays:db.prepare("SELECT * FROM baton_duels WHERE status IN ('done','held') AND resolved>? ORDER BY resolved DESC,id DESC LIMIT ?"),
  queuedFor:db.prepare("SELECT * FROM baton_duels WHERE status='queued' AND bearer=? ORDER BY id"),
  headsOf:db.prepare("SELECT json_extract(data,'$.headAt') AS t FROM baton_duels WHERE bearer=? AND json_extract(data,'$.headAt')>?"),
  save:db.prepare("UPDATE baton_duels SET mode=?,status=?,seed=?,expires=?,data=?,replay_at=?,ends_at=?,resolved=?,winner=?,flags=? WHERE id=?"),
@@ -1376,8 +1376,7 @@ function batonPromote(now){
 function duelFor(p,now=Date.now()){
  return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||bq.recent.get(now-864e5)||null;
 }
-// The duel as p sees it (p null: every other screen). A deferred duel's outcome is the replay's: until its end only the
-// bearer, who played last, knows it.
+// The duel as p sees it (p null: every other screen). A resolved duel's result is public at once; the replay is fetched on demand.
 function queueOf(d,role){
  if(role==="bearer")return {waiting:bq.queuedFor.all(d.bearer).length};
  if(role!=="challenger"||!["queued","c_play"].includes(d.status))return {};
@@ -1387,10 +1386,9 @@ function queueOf(d,role){
 function duelPublic(d,p,now){
  if(!d||!(BATON_OPEN.includes(d.status)||(d.resolved&&now-d.resolved<864e5)))return null;
  const role=!p?null:p.id===d.challenger?"challenger":p.id===d.bearer?"bearer":"spectator";
- const pub=d.mode==="live"||d.status==="forfeit"||(d.ends_at!=null&&now>=d.ends_at),hers=role==="bearer"&&["b_play","scheduled","done","held"].includes(d.status);
+ const pub=d.mode==="live"||["done","held","forfeit"].includes(d.status),hers=role==="bearer"&&d.status==="b_play";
  let result=null;const cur=d.data.rounds?.[d.data.n??0];
- if((d.status==="done"||d.status==="forfeit")&&d.winner!=null&&(pub||hers))result={winner:d.winner===d.challenger?"c":"b",how:d.status==="forfeit"?"forfeit":"duel"};
- else if(hers&&d.status==="scheduled")result={winner:verdictOf(d).winner===0?"c":"b",how:"duel"};
+ if((d.status==="done"||d.status==="forfeit")&&d.winner!=null)result={winner:d.winner===d.challenger?"c":"b",how:d.status==="forfeit"?"forfeit":"duel"};
  return {id:d.id,mode:d.mode,status:d.status,...(role?{role}:{}),c:nameOf(d.challenger),b:nameOf(d.bearer),expires:d.expires??null,
   replayAt:d.replay_at??null,endsAt:d.ends_at??null,n:d.data.n??0,wins:pub||hers?winsOf(d.data):null,result,
   // The round under way, for its players alone: a reload, on any device, shows the time it really has left.
@@ -1406,6 +1404,7 @@ function batonView(p,now=Date.now()){
  if(mine){out.flame=Math.floor(p.state.flame?.pts??0);out.warn=out.flame<BD.warnFlame;}
  else if(p&&h)out.can=batonWhy(p,now);
  out.duel=duelPublic(bLoad(duelFor(p,now)),p,now);
+ out.replays=bq.replays.all(now-BD.replaysDays*864e5,BD.replaysShown).map(r=>({id:r.id,c:nameOf(r.challenger),b:nameOf(r.bearer),resolved:r.resolved,live:r.mode==="live"}));
  return out;
 }
 function batonFlag(d,side,n,flags){
@@ -1441,23 +1440,9 @@ function batonReferee(d,now){
  if(solo){if(n<BD.rounds-1)data.n++;else{d.status="queued";d.expires=null;}}
  else if(!decided){data.n++;if(d.status==="live"){data.ready={c:false,b:false};d.expires=now+BD.inviteMs;}}
  if(d.status==="queued"){bSave(d);batonChanged(d);batonPromote(now);}
- else if(decided){if(d.status==="live")batonResolve(d,now);else batonSchedule(d,now);}
+ else if(decided)batonResolve(d,now);
  else bSave(d);
  return true;
-}
-// The next 21:00 (the game's time zone) at least half an hour ahead.
-function nextReplay(now){
- const w=wall(now);let t=wallToUtc(w.year,w.month,w.day,BD.replayHour,0);
- if(t<now+BD.replayLead){const x=wall(t+864e5);t=wallToUtc(x.year,x.month,x.day,BD.replayHour,0);}
- return t;
-}
-// The bearer's part is over (played, or her 20 minutes ran out: what she did not play counts as nothing).
-function batonSchedule(d,now){
- const total=D.timeline(verdictOf(d)).total;
- d.status="scheduled";d.expires=null;d.replay_at=BATON_REPLAY_MS!==null?now+BATON_REPLAY_MS:nextReplay(now);d.ends_at=d.replay_at+Math.ceil(total/BATON_K);
- bSave(d);
- const when=wall(d.replay_at).day===wall(now).day?"ce soir":"demain soir",cn=nameOf(d.challenger),text=`📺 Le duel pour le Bâton de feu sera rediffusé ${when} à ${BD.replayHour} h : ${cn} contre ${nameOf(d.bearer)}.`;
- feedLine(cn,"baton",text);pushOthers([],text,"baton");batonChanged(d);
 }
 // The end of a duel: any anti-cheat flag holds it for an admin (judged: applied as it stands); otherwise the staff
 // moves, or the bearer has defended it; then the queue moves on.
@@ -1467,8 +1452,8 @@ function batonResolve(d,now,judged=false){
   audit("server","baton-held",`#${d.id}`,`${nameOf(d.challenger)} contre ${nameOf(d.bearer)} : en attente d'un arbitrage`);
   return batonChanged(d);
  }
- const forfeit=!!d.data.forfeit,cWins=forfeit||verdictOf(d).winner===0;
- d.status=forfeit?"forfeit":"done";d.winner=cWins?d.challenger:d.bearer;d.resolved=now;d.expires=null;bSave(d);
+ const cWins=verdictOf(d).winner===0;
+ d.status="done";d.winner=cWins?d.challenger:d.bearer;d.resolved=now;d.expires=null;bSave(d);
  const cn=nameOf(d.challenger),bn=nameOf(d.bearer);
  if(cWins){try{transferBaton(d.bearer,d.challenger,now);}catch(e){console.error(`baton duel ${d.id}: the staff did NOT move`,e);}}
  else{feedLine(bn,"baton",`🛡️ ${bn} a défendu le Bâton de feu face à ${cn}.`);notify(d.challenger,{title:"PolitiGo",body:`🛡️ ${bn} a défendu le Bâton de feu face à toi.`,tag:"baton",url:"/"});}
@@ -1649,8 +1634,13 @@ function batonSpectate(d,now){
  broadcast("batonLive",{id:d.id,n:m,start:r.start,up,notes,c:pick(r.c),b:pick(r.b)});
  bLive.notes=up+BD.lookahead;bLive.up=up;
 }
-// GET /api/baton/watch: the live round so far (delayed), or a replay once it has started; never a seed before that.
-function batonWatch(now){
+// GET /api/baton/watch: with an id, the replay of a duel resolved within BD.replaysDays; without, the live round so far (delayed). Never a seed before the end.
+function batonWatch(now,id){
+ if(id!=null){
+  const r=bq.get.get(id),d=r&&bLoad(r);
+  if(!d||!(["done","held"].includes(d.status))||!(d.resolved>now-BD.replaysDays*864e5))return null;
+  return {kind:"replay",id:d.id,c:nameOf(d.challenger),b:nameOf(d.bearer),status:d.status,seed:d.seed,rounds:roundsOf(d.data),live:d.mode==="live"};
+ }
  const d=bLoad(duelFor(null,now));if(!d||d.data.lobby)return null;   // the room still holds the solo: nothing to watch yet
  const who={id:d.id,c:nameOf(d.challenger),b:nameOf(d.bearer)};
  if(d.status==="live"){
@@ -1660,12 +1650,9 @@ function batonWatch(now){
   return {kind:"live",...who,n,start:r.start,now,wins:winsOf(d.data),delay:BD.spectatorDelay,up,
    notes:on?notesOf(d,n).filter(([t])=>t<=up+BD.lookahead):[],presses:{c:byT(r.c).filter(([t])=>t<=up),b:byT(r.b).filter(([t])=>t<=up)}};
  }
- if((d.status==="scheduled"&&now>=d.replay_at)||(["done","held"].includes(d.status)&&(d.mode==="live"||(d.ends_at!=null&&now>=d.ends_at))))
-  return {kind:"replay",...who,status:d.status,seed:d.seed,rounds:roundsOf(d.data),replayAt:d.replay_at??null,endsAt:d.ends_at??null,now};
- if(d.status==="scheduled")return {kind:"scheduled",...who,replayAt:d.replay_at,endsAt:d.ends_at,now};
  return null;
 }
-// The clock of the open duel: expiries, the rounds nobody is sending to any more, the spectators, the replay.
+// The clock of the open duel: expiries, the rounds nobody is sending to any more, the spectators.
 function batonStep(d,now){
  const data=d.data,r=data.rounds?.[data.n];
  if(d.status==="invited"&&data.lobby)return now>=d.expires?backToWait(d,now,`${nameOf(d.challenger)} n'a pas répondu au direct.`):undefined;
@@ -1680,20 +1667,23 @@ function batonStep(d,now){
   if(data.lobby==="slot"&&data.ready.c&&!data.ready.b)return batonLapse(d,now);
   return backToWait(d,now,data.lobby==="slot"&&data.ready.b?`${nameOf(d.challenger)} n'est pas venu au créneau.`:"Le direct n'a pas eu lieu.");
  }
- if(d.status==="invited"&&now>=d.expires){d.status="c_play";d.mode="deferred";d.expires=now+BD.soloMs;bSave(d);return batonChanged(d);}
+ // An invitation without the room is the old model's: his solo played, it waits for the bearer; else he plays it first.
+ if(d.status==="invited"){
+  if(data.rounds?.length&&data.rounds.every(x=>x.over)){d.status="b_wait";data.headAt=now;data.due=d.expires=now+BD.answerMs;}
+  else{d.status="c_play";d.mode="deferred";d.expires=now+BD.soloMs;}
+  bSave(d);return batonChanged(d);
+ }
  if(d.status==="c_play"&&now>=d.expires)return voidBaton(d,now,`${nameOf(d.challenger)} a abandonné son défi.`);
  if(d.status==="b_wait"&&now>=d.expires)return batonLapse(d,now);
- if(d.status==="b_play"&&now>=d.expires)return batonSchedule(d,now);
+ if(d.status==="b_play"&&now>=d.expires)return batonResolve(d,now);   // what she did not play counts as nothing
+ if(d.status==="scheduled")return batonResolve(d,now);   // the old model's replay still to come
  if(d.status==="live"&&r&&r.start==null&&d.expires!=null&&now>=d.expires){startRound(d,now);bSave(d);return;}
  if(PLAYING.has(d.status)){batonReferee(d,now);if(d.status==="live")batonSpectate(d,now);return;}
- if(d.status==="scheduled"){
-  if(now>=d.replay_at&&!data.replayed){data.replayed=true;bSave(d);broadcast("baton",{kind:"replay",id:d.id});batonChanged(d);}
-  if(now>=d.ends_at)batonResolve(d,now);
- }
 }
 function batonTick(now){
- batonPromote(now);
+ // Steps first: an old "scheduled" row is resolved before the queue is promoted.
  for(const row of bq.open.all()){try{batonStep(bLoad(row),now);}catch(e){console.error(`baton duel ${row.id}:`,e);}}
+ batonPromote(now);
  // Cursors of duels no longer open are dropped.
  if(bCursor.size>64){const open=new Set(bq.open.all().map(r=>r.id));for(const m of [bCursor,bSeen])for(const k of m.keys())if(!open.has(Number(k.split(":")[0])))m.delete(k);}
 }
@@ -1725,7 +1715,7 @@ async function batonRoute(req,res){
  }
  if(op==="cheer"){
   if(!BD.cheers.includes(b.e)||(b.side!==0&&b.side!==1))throw new HttpError(400,"Encouragement inconnu.");
-  const d=duelFor(p,now),on=d&&(d.status==="live"||(d.status==="scheduled"&&now>=d.replay_at&&now<d.ends_at));
+  const d=bLoad(duelFor(p,now)),on=d&&d.status==="live"&&!d.data.lobby;
   if(!on)throw refuse("Aucun duel à encourager pour l'instant.");
   broadcast("batonCheer",{e:b.e,side:b.side});
   return done({});
@@ -2337,7 +2327,8 @@ async function route(req,res){
  if(path==="/api/baton"&&method==="POST")return batonRoute(req,res).finally(()=>{if(deferred.size)flushDeferred();});
  if(path==="/api/baton/watch"&&method==="GET"){
   const p=auth(req);if(limited("batonwatch:"+p.id,20,10e3))throw new HttpError(429,"Doucement : réessaie dans un instant.");
-  return send(res,200,{ok:true,watch:batonWon?batonWatch(Date.now()):null});
+  const id=Number(new URL(req.url,"http://x").searchParams.get("id")??NaN);
+ return send(res,200,{ok:true,watch:batonWon?batonWatch(Date.now(),Number.isSafeInteger(id)?id:null):null});
  }
  if((path==="/api/push/subscribe"||path==="/api/push/unsubscribe")&&method==="POST")return pushRoute(req,res,path);
  if(path==="/api/board"&&method==="GET"){

@@ -11,7 +11,7 @@ export const BD={
  lookahead:3000,countdown:3500,pause:3000,maxPresses:400,
  // who may play, and when (the server's rules; the browser shows them)
  minFlame:200,keepFlame:150,warnFlame:200,answerMs:24*36e5,inviteMs:5*6e4,
- soloMs:20*6e4,playMs:20*6e4,replayHour:21,replayLead:30*6e4,spectatorDelay:3000,
+ soloMs:20*6e4,playMs:20*6e4,spectatorDelay:3000,
  // live slots: quarter-hour starts, 30 min to 48 h ahead, at most three; the lapse costs a quarter (at least 50)
  perDay:2,slotMax:3,slotStep:15*6e4,slotLead:30*6e4,slotAhead:48*36e5,slotPickLead:15*6e4,slotWait:10*6e4,
  slotRemind:10*6e4,slotGrace:2*36e5,lapsePct:0.25,lapseMin:50,successorSeen:48*36e5,replaysShown:5,replaysDays:7,

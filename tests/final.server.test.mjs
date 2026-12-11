@@ -133,8 +133,8 @@ test("duelPublic: roundStart, the start of the round under way, for the challeng
   const r=await bat(C,{op:"ready",id});assert.equal(r.status,200,JSON.stringify(r.json));assert.equal(r.json.round.n,n);
   const start=r.json.round.start,dc=await duel(C),da=await duel(A),dw=await duel(W);
   assert.equal(dc.n,n);assert.equal(dc.roundStart,start,"a reload, here or elsewhere, knows the round runs");
-  assert.equal(da.roundStart,start);assert.equal(da.role,"bearer");
-  assert.ok(dw&&!("roundStart" in dw),"a spectator is not told");
+  assert.ok(!da||!("roundStart" in da),"the bearer sees no solo (1.13.0: her view starts at b_wait)");
+  assert.ok(!dw||!("roundStart" in dw),"a spectator is not told");
   assert.equal((await bat(C,{op:"ready",id})).json.round.start,start,"ready again: the same round");
   // Nobody presses: the whistle ends the round ((round+3 s)/K later), then the start is no longer given.
   assert.ok(await until(async()=>{const d=await duel(C);return d.roundStart===null&&(d.n>n||d.status==="b_wait");},(BD.round+3000)/K+4000),`round ${n} over`);
@@ -143,7 +143,7 @@ test("duelPublic: roundStart, the start of the round under way, for the challeng
  // The bearer's part: her own rounds start afresh.
  const rb=await bat(A,{op:"ready",id});assert.equal(rb.status,200,JSON.stringify(rb.json));
  const db2=await duel(A);assert.equal(db2.status,"b_play");assert.equal(db2.n,0);assert.equal(db2.roundStart,rb.json.round.start);
- assert.ok(!("roundStart" in await duel(W)));
+ assert.ok(!(await duel(W))?.roundStart);
 });
 
 test("a moderator's commands never reach another moderator's account (the console sends their ids); the owner's do",async()=>{
