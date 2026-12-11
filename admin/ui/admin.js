@@ -42,7 +42,7 @@ const DUEL_RES={win:"victoire",loss:"défaite",tie:"égalité",chicken:"refusé 
 const EVENT={halloween:"Halloween",noel:"Noël"};
 const VIA={cli:"console",web:"web",schedule:"planif."};
 const FEED_KIND={announce:"annonce",duel:"duel",mythic:"mythique",ultra:"ultra rare",transfuge:"transfuge",baton:"duel du Bâton"};
-const BATON_STATUS={invited:"invitation en direct",live:"en direct",c_play:"le lanceur joue",b_wait:"en attente du porteur",b_play:"le porteur joue",scheduled:"rediffusion prévue",
+const BATON_STATUS={invited:"invitation en direct",live:"en direct",c_play:"le lanceur joue",b_wait:"en attente du porteur",b_play:"le porteur joue",queued:"dans la file",booked:"créneau réservé",lapsed:"caduc (porteur absent)",scheduled:"rediffusion prévue",
  done:"terminé",held:"à valider",void:"annulé",annulled:"annulé par l'organisation",forfeit:"porteur sans réponse"};
 const RARITY={commun:"Commun",rare:"Rare",epique:"Épique",legendaire:"Légendaire",ultra:"Ultra rare",mythique:"Mythique"};
 // The two chat rooms, each switched on by the admin (closed by default).
