@@ -1292,6 +1292,7 @@ const bq={
  open:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) ORDER BY id`),
  // What a screen shows: the player's own open duel, else the head, else the last one resolved within 24 h.
  mineOpen:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) AND (challenger=? OR (bearer=? AND status IN (${IN(HEAD)}))) ORDER BY id LIMIT 1`),
+ live:db.prepare("SELECT * FROM baton_duels WHERE status='live' AND json_extract(data,'$.lobby') IS NULL ORDER BY id LIMIT 1"),
  head:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(HEAD)}) ORDER BY id LIMIT 1`),
  // A lapsed duel stays on screen 24 h for its two players alone.
  lapsedOf:db.prepare("SELECT * FROM baton_duels WHERE status='lapsed' AND resolved>? AND (challenger=? OR bearer=?) ORDER BY id DESC LIMIT 1"),
@@ -1341,8 +1342,12 @@ function batonChanged(d){
  if(!batonWon)return;
  const pub={kind:"state",baton:batonView(null)},own=new Map(),hold=q.mythicOf.get(MYTHIC)?.player_id;
  // Every challenger with a duel open (queued, soloing...) keeps his own view: his place in line moves when others do.
- for(const id of [d?.challenger,d?.bearer,hold,...bq.open.all().map(r=>r.challenger)]){const p=id!=null&&players.get(id);if(p)own.set(id,{kind:"state",baton:batonView(p)});}
- for(const c of clients)sse(c.res,"baton",own.get(c.playerId)??pub);
+ const want=new Set([d?.challenger,d?.bearer,hold,...bq.open.all().map(r=>r.challenger)]);
+ for(const c of clients){
+  const id=c.playerId,p=want.has(id)&&players.get(id);   // views only for who is connected
+  if(p&&!own.has(id))own.set(id,{kind:"state",baton:batonView(p)});
+  sse(c.res,"baton",own.get(id)??pub);
+ }
 }
 // The player's own conditions to challenge ("" when met).
 function canChallenge(p,now=Date.now()){
@@ -1376,7 +1381,7 @@ function batonPromote(now){
  }
 }
 // The duel running live out of its room, whoever is looking.
-const liveDuel=()=>bq.open.all().map(bLoad).find(x=>x.status==="live"&&!x.data.lobby)||null;
+const liveDuel=()=>bLoad(bq.live.get())||null;
 function duelFor(p,now=Date.now()){
  return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||(p&&bq.lapsedOf.get(now-864e5,p.id,p.id))||bq.recent.get(now-864e5)||null;
 }
@@ -1452,7 +1457,9 @@ function batonReferee(d,now){
 // The end of a duel: any anti-cheat flag holds it for an admin (judged: applied as it stands); otherwise the staff
 // moves, or the bearer has defended it; then the queue moves on.
 function batonResolve(d,now,judged=false){
- if(d.fl.length&&!judged){
+ // Only a flagged winner is held: a flagged loser got nothing from it (and could otherwise freeze the queue on purpose).
+ const win=verdictOf(d).winner===0?"c":"b";
+ if(d.fl.some(x=>x.side===win)&&!judged){
   d.status="held";d.resolved=now;d.expires=null;bSave(d);
   audit("server","baton-held",`#${d.id}`,`${nameOf(d.challenger)} contre ${nameOf(d.bearer)} : en attente d'un arbitrage`);
   return batonChanged(d);
@@ -1492,7 +1499,8 @@ function transferBaton(from,to,now,how="duel"){
  audit("server",pick?"mythic-successor":"mythic-transfer",t.name,`Bâton de feu ${pick?"passé par le choix du Bâton":"arraché"} à ${fn} : Flamme ${Math.floor(t.state.flame?.pts??0)} · compte de ${Math.floor((now-t.created)/864e5)} jours`);
  console.log(`player ${to} took the Bâton de feu from player ${from} (${how})`);
  // The new bearer's own challenge is void; the others now aim at him.
- for(const row of bq.waiting.all(from)){try{if(row.challenger===to)voidBaton(bLoad(row),now);else{bq.rebear.run(to,row.id);batonChanged(bLoad(row));}}catch(e){console.error(`baton duel ${row.id}:`,e);}}
+ for(const row of bq.waiting.all(from)){try{if(row.challenger===to)voidBaton(bLoad(row),now);else bq.rebear.run(to,row.id);}catch(e){console.error(`baton duel ${row.id}:`,e);}}
+ batonChanged(null);
  batonCheck(t,now);
 }
 // Back in the urn (death, Flamme under 150, the owner's reset, the bearer's account deleted): any open duel is void.
@@ -1531,7 +1539,9 @@ function batonCheck(p,now=Date.now()){
 }
 // Back to the bearer's choice (a room nobody filled, a live declined): her own deadline, at least BD.slotGrace left.
 function backToWait(d,now,why){
+ const here=d.data.ready?.b;   // she came to the room: the challenger's absence must not cost her
  d.status="b_wait";delete d.data.lobby;delete d.data.slot;delete d.data.reminded;d.data.ready={c:false,b:false};{const due=d.data.due??now;d.expires=Math.max(due,Math.min(now,due)+BD.slotGrace);}   // never more than due + slotGrace: no farming "now" invites past the deadline
+ if(here)d.expires=Math.max(d.expires,now+BD.slotGrace);
  bSave(d);batonChanged(d);notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${why} Choisis un autre créneau ou joue contre son fantôme.`,tag:"baton",url:"/"});
 }
 // The bearer did not answer in time (or missed her slot): the duel lapses, she loses a quarter of her Flamme (at least 50).
@@ -1564,7 +1574,7 @@ function batonLapse(d,now){
 function lobbyOpen(d,lobby,at){d.status="live";d.data.lobby=lobby;d.data.ready={c:false,b:false};d.expires=at+BD.slotWait;bSave(d);batonChanged(d);}
 // Both are in the room: a fresh seed (the challenger's solo is not replayed) and the live duel proper.
 function lobbyStart(d){
- d.seed=crypto.randomInt(0,2**32);d.data.rounds=Array.from({length:BD.rounds},newRound);d.data.n=0;d.mode="live";delete d.data.lobby;
+ d.seed=crypto.randomInt(0,2**32);d.data.rounds=Array.from({length:BD.rounds},newRound);d.data.n=0;d.mode="live";delete d.data.lobby;d.fl=[];   // the solo's flags were not the live duel's
  for(const m of [bSeen,bCursor])for(const k of [...m.keys()])if(k.startsWith(d.id+":"))m.delete(k);
 }
 function batonReady(p,d,now){
@@ -1598,7 +1608,7 @@ function batonPlay(p,d,b,now,req){
  if(!Number.isInteger(n)||n<0||n>=BD.rounds)throw new HttpError(400,"Manche inconnue.");
  const r=data.rounds?.[n],key=sideKey(d,n,side);
  // A deferred duel keeps each side to its own part: the challenger never hears how the bearer did before the replay.
- if(!r||d.data.lobby||(d.mode==="deferred"&&(side==="c"?!["c_play","queued","b_wait"].includes(d.status):["invited","c_play","queued","b_wait","booked"].includes(d.status))))throw new HttpError(422,"Cette manche n'est pas en jeu.");
+ if(!r||d.data.lobby||(d.mode==="deferred"&&!(side==="c"?["c_play","queued","b_wait"]:["b_play","done","held","forfeit"]).includes(d.status)))throw new HttpError(422,"Cette manche n'est pas en jeu.");
  const playing=d.status==="live"||(d.status==="c_play"&&side==="c")||(d.status==="b_play"&&side==="b");
  if(!r.over){
   if(!playing||n!==data.n)throw new HttpError(422,"Cette manche n'est pas en jeu.");
@@ -1687,7 +1697,7 @@ function batonStep(d,now){
 }
 function batonTick(now){
  // Steps first: an old "scheduled" row is resolved before the queue is promoted.
- for(const row of bq.open.all()){try{batonStep(bLoad(row),now);}catch(e){console.error(`baton duel ${row.id}:`,e);}}
+ for(const {id} of bq.open.all()){const row=bq.get.get(id);if(!BATON_OPEN.includes(row.status))continue;try{batonStep(bLoad(row),now);}catch(e){console.error(`baton duel ${row.id}:`,e);}}
  batonPromote(now);
  // Cursors of duels no longer open are dropped.
  if(bCursor.size>64){const open=new Set(bq.open.all().map(r=>r.id));for(const m of [bCursor,bSeen])for(const k of m.keys())if(!open.has(Number(k.split(":")[0])))m.delete(k);}
@@ -1737,6 +1747,7 @@ async function batonRoute(req,res){
  }
  if(op==="pick"){
   if(d.bearer!==p.id||d.status!=="b_wait")throw refuse("Ce défi n'attend pas ton choix.");
+  d.data.due??=d.expires;   // a duel from before 1.13 has no due: its deadline is the cap backToWait keeps
   if(b.now===true){
    if(!onlineIds().has(d.challenger))throw refuse("Ton adversaire n'est pas en ligne.");
    d.status="invited";d.data.lobby="now";d.expires=now+BD.inviteMs;bSave(d);batonChanged(d);

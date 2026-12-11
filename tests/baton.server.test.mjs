@@ -219,25 +219,25 @@ test("the timing checks, a flagged part held for the admin, the judgement",async
  assert.equal((await bat(C,{op:"pick",id:held,now:true})).status,200);
  assert.equal((await bat(Dd,{op:"answer",id:held,live:true})).status,200);
  const checks=async({up})=>{
-  const bad=async body=>{const x=await bat(Dd,{op:"play",id:held,n:0,...body});assert.equal(x.status,422,JSON.stringify(body));assert.equal(x.json.error,"Rythme incohérent.");};
+  const bad=async body=>{const x=await bat(C,{op:"play",id:held,n:0,...body});assert.equal(x.status,422,JSON.stringify(body));assert.equal(x.json.error,"Rythme incohérent.");};
   await bad({up:up+20000,presses:[]});                        // ahead of the clock
   await bad({up,presses:[[up+100,0]]});                        // a press after the declared time
   await bad({up:Math.max(0,up-500),presses:[]});               // going back
   // a batch resent after a lost reply (presses older than what was declared): dropped, neither refused nor flagged
-  if(up>200)assert.equal((await bat(Dd,{op:"play",id:held,n:0,up,presses:[[up-150,1]]})).status,200);
-  assert.equal((await bat(Dd,{op:"play",id:held,n:0,up,presses:"x"})).status,400);
+  if(up>200)assert.equal((await bat(C,{op:"play",id:held,n:0,up,presses:[[up-150,1]]})).status,200);
+  assert.equal((await bat(C,{op:"play",id:held,n:0,up,presses:"x"})).status,400);
  };
  const overs=[];
  for(let n=0;n<BD.rounds;n++){
-  const [rc,rb]=await Promise.all([playRound(Dd,held,n,{...WEAK,seed:50+n,hook:n===0?checks:null}),playRound(C,held,n,{...STRONG,seed:60+n})]);
+  const [rc,rb]=await Promise.all([playRound(Dd,held,n,{...WEAK,seed:50+n}),playRound(C,held,n,{...STRONG,seed:60+n,hook:n===0?checks:null})]);
   overs.push(rc.over);if(!rc.over.next)break;
  }
  assert.ok(overs.every(o=>o.w===1),"the bearer defends");
  const row=duelRow(held);assert.equal(row.status,"held");
- assert.deepEqual(JSON.parse(row.flags).map(x=>[x.side,x.name,x.n,x.flags]),[["c",Dd.name,0,["horloge"]]]);
+ assert.deepEqual(JSON.parse(row.flags).map(x=>[x.side,x.name,x.n,x.flags]),[["b",C.name,0,["horloge"]]]);
  assert.equal(holder(),idOf(C.name));
  const al=(await adm({cmd:"alerts"})).items.find(x=>x.key===`baton:${held}`);
- assert.ok(al);assert.equal(al.kind,"baton");assert.equal(al.title,`Duel du Bâton à valider : ${Dd.name} contre ${C.name}`);assert.match(al.detail,/Defi D, manche 1 \(horloge\)/);
+ assert.ok(al);assert.equal(al.kind,"baton");assert.equal(al.title,`Duel du Bâton à valider : ${Dd.name} contre ${C.name}`);assert.match(al.detail,/Defi C, manche 1 \(horloge\)/);
  assert.equal((await adm({cmd:"alerts-ack",keys:[`baton:${held}`]})).ok,true,"a valid alert key");
  assert.equal((await adm({cmd:"player",id:idOf(Dd.name)})).player.batonDuels[0].status,"held");
  assert.equal((await adm({cmd:"baton-judge",id:held})).ok,false,"accept is required");
