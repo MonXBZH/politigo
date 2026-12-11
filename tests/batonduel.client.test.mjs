@@ -88,16 +88,21 @@ test("watchData: a live round or a replay read leniently, never more than its sh
  assert.equal(B.watchData(null).kind,null);assert.equal(B.watchData({id:1}).kind,null);
 });
 
-test("screenOf: players get their screen, spectators the arena only when live or replaying",()=>{
+test("screenOf: players get their screen, spectators the arena only when live; a replay is never automatic",()=>{
  assert.equal(B.screenOf(null,0),"none");
  assert.equal(B.screenOf({role:"challenger",status:"c_play"},0),"play");
  assert.equal(B.screenOf({role:"spectator",status:"c_play"},0),"none");
  assert.equal(B.screenOf({role:"spectator",status:"live"},0),"live");
  assert.equal(B.screenOf({role:"bearer",status:"live"},0),"play");
- assert.equal(B.screenOf({role:"bearer",status:"scheduled",replayAt:1000},999),"play");
- assert.equal(B.screenOf({role:"bearer",status:"scheduled",replayAt:1000},1000),"replay");
- assert.equal(B.screenOf({role:"spectator",status:"done",replayAt:1000},5000),"replay");
- assert.equal(B.screenOf({role:"spectator",status:"done"},5000),"none");      // a live duel over: nothing to replay
+ for(const role of ["bearer","spectator"])for(const status of ["done","held","scheduled"])assert.notEqual(B.screenOf({role,status,replayAt:1000},5000),"replay");
+ assert.equal(B.screenOf({role:"spectator",status:"done"},5000),"none");
+});
+
+test("banner: the cloth and its emblem hang left of the pole, which stays at x",()=>{
+ const r=[];B.banner((x,y,w,h,c)=>r.push({x,y,w,h,c}),50,10,0,1);
+ const pole=r.filter(q=>q.c==="#3a2416");assert.equal(pole.length,1);assert.equal(pole[0].x,50);
+ const rest=r.filter(q=>q!==pole[0]);assert.ok(rest.length>12);
+ for(const q of rest){assert.ok(q.x>=38&&q.x+q.w<=50,`x ${q.x}+${q.w}`);}
 });
 
 test("cheers: the six of duel.mjs, each drawn (an emoji or the game's own svg)",()=>{

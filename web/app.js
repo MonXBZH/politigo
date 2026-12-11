@@ -1991,8 +1991,9 @@ function renderPlayer(body,set){
  if(holder||batonDuel()&&[batonDuel().c,batonDuel().b].includes(r.name)){
   const d=batonDuel(),w=watchable(),row=document.createElement("div");row.className="btn-row";
   let why="";
-  if(d&&(d.role!=="spectator"||w))row.append(smallButton(d.role==="spectator"?(w==="live"?"🔴 Regarder le duel en direct":"📺 Regarder la rediffusion"):"⚔️ Ouvrir le duel du Bâton","go",()=>openBaton()));
+  if(d&&(d.role!=="spectator"||w))row.append(smallButton(d.role==="spectator"?"🔴 Regarder le duel en direct":"⚔️ Ouvrir le duel du Bâton","go",()=>openBaton()));
   else if(holder&&!mine){why=d?"Un duel pour le Bâton est déjà en cours.":typeof batonV.can==="string"?batonV.can:"";row.append(smallButton("⚔️ Défier pour le Bâton","go",e=>{e.currentTarget.hidden=true;body.append(slotForm(row));$("#sheet-body .slot-form select")?.focus();},!!why));}
+  if(batonV?.replays?.length&&!(d&&d.role!=="spectator"))row.append(smallButton("📺 Revoir un duel","",()=>openBaton()));
   if(row.childElementCount)body.append(row);
   if(why)body.append(fine(why));
   else if(holder&&!mine&&!d)body.append(fine("Duel de rythme en 3 manches de 45 s, en direct (créneau convenu ou tout de suite) ou contre le fantôme du challenger. Un défi par jour, sans XP ni FM en jeu."));
@@ -2027,8 +2028,8 @@ function batonTodo(){
  return "";
 }
 const batonSig=()=>{const v=batonV,d=batonDuel();return v?`${v.holder?.name||""}|${v.can??""}|${v.warn?1:0}|${d?`${d.id}${d.status}${d.role}`:""}`:"";};
-// Whether the arena has something to show now (a live duel, a replay under way or over).
-const watchable=()=>{const d=batonDuel(),s=screenOf(d,serverNow());return s==="live"||s==="replay"?s:"";};
+// Whether the arena has a live duel to show (replays are asked for, from the list).
+const watchable=()=>screenOf(batonDuel())==="live"?"live":"";
 let batonTimer=0;
 // The full view comes with /api/me: reloaded (once for a burst of events) when the duel moves.
 function batonReload(){clearTimeout(batonTimer);batonTimer=setTimeout(async()=>{if(!S)return;const r=await api("GET","/api/me");if(r.ok&&S){applyMe(r);setBaton(r.baton??batonV);}},300);}
@@ -2059,7 +2060,7 @@ function slotForm(row){
  f.addEventListener("submit",e=>{e.preventDefault();const s=[...new Set(rows.filter(([d])=>d.value).map(([,h])=>Number(h.value)))].sort((a,b)=>a-b);go.disabled=true;batonChallenge(s).finally(()=>{go.disabled=false;});});
  return f;
 }
-function openBaton(from){if(!batonDuel())return;closeSheet();bd.open(from||document.activeElement);}
+function openBaton(from){if(!batonDuel()&&!batonV?.replays?.length)return;closeSheet();bd.open(from||document.activeElement);}
 function batonEvent(v){
  const d=batonDuel();
  // Every change brings a view: this player's own (the two players, the bearer), or the public one (no role, no rights:
@@ -2073,16 +2074,15 @@ function batonEvent(v){
  if(v.kind==="invite"){
   const d2=batonDuel(),who=typeof v.b==="string"?v.b.slice(0,40):d2?.id===v.id?d2.b:"Le porteur",text=`${who} te propose un duel en direct pour le Bâton de feu, tout de suite. Accepte, ou il choisira un autre moment.`;
   banner("⚡ Direct proposé pour le Bâton",text,{label:"Répondre",fn:()=>openBaton()},()=>batonDuel()?.id===v.id&&batonDuel()?.status!=="invited");notifyHidden(text,`baton-${v.id}`);
- }else if(v.kind==="replay")banner("📺 Rediffusion du duel pour le Bâton de feu","Le duel passe dans l'arène, maintenant : viens découvrir qui l'emporte.",{label:"Regarder",fn:()=>openBaton()});
+ }
  else if(v.kind==="freed"){banner("🔥 Le Bâton de feu attend un nouveau maître…","La flamme s'est éteinte : le Bâton est retourné dans l'urne.");if(batonV)setBaton({...batonV,holder:null,mine:false,warn:false,duel:null});if(bd.isOpen())bd.close();}
  else if(v.kind==="warn")banner("🔥 La flamme du Bâton vacille…","Ta Flamme passe sous 200 : sous 150, le Bâton retournera dans l'urne.");
 }
 // The feed's button: the arena, while there is something to watch.
 function syncWatch(){
  const b=$("#bd-watch"),w=watchable(),d=batonDuel();if(!b)return;
- b.hidden=!w;if(w)b.textContent=`${w==="live"?"🔴 En direct":"📺 Rediffusion"} · ${d.c} contre ${d.b} : regarder le duel`;
+ b.hidden=!w;if(w)b.textContent=`🔴 En direct · ${d.c} contre ${d.b} : regarder le duel`;
 }
-setInterval(()=>{if(S)syncWatch();},5000);   // a replay starts at its hour, without any event
 $("#bd-watch").addEventListener("click",e=>openBaton(e.currentTarget));
 // Jouer: the duel under way for its two players (or the arena for the others).
 function renderBatonBlock(body){
@@ -2094,7 +2094,7 @@ function renderBatonBlock(body){
   b_wait:d.role==="bearer"?`${d.c} a joué sa partie : à toi${exp?`, avant ${when(exp)}`:""}.`:`À ${d.b} de jouer${exp?`, avant ${when(exp)}`:""}.`,
   b_play:d.role==="bearer"?"Ta partie est commencée : finis-la.":`${d.b} joue sa partie.`,
   scheduled:`Rediffusion ${d.replayAt?when(d.replayAt):"bientôt"}.`,held:"Vérification par l'arbitre en cours.",done:"Duel terminé.",forfeit:"Duel terminé (sans réponse).",void:"Duel annulé.",annulled:"Duel annulé."}[d.status]||"";
- body.append(blockTitle("Duel du Bâton"),list(itemButton(`${d.c} contre ${d.b}`,w?`${w==="live"?"En direct":"Rediffusion"} dans l'arène. ${sub}`:sub,batonTodo()?"À toi":w?"Regarder":"Ouvrir",false,()=>openBaton())));
+ body.append(blockTitle("Duel du Bâton"),list(itemButton(`${d.c} contre ${d.b}`,w?`En direct dans l'arène. ${sub}`:sub,batonTodo()?"À toi":w?"Regarder":"Ouvrir",false,()=>openBaton())));
 }
 
 // ---------- what's new ----------

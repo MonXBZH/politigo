@@ -490,6 +490,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-rig
 .bd-pick .btn{padding:8px;font-size:12.5px;min-height:40px;overflow-wrap:anywhere}
 .bd-pick .btn.c-be[aria-pressed=true]{background:#e0413a33;border-color:var(--be)}.bd-pick .btn.c-ch[aria-pressed=true]{background:#4f86e833;border-color:var(--ch)}
 .bd-emos{display:flex;gap:6px;margin:0 14px}
+.bd-pick[hidden],.bd-emos[hidden],.bd-note[hidden]{display:none}
 .bd-emos button{flex:1;height:48px;border-radius:14px;border:1px solid var(--line);background:#ffffff0d;font-size:22px;cursor:pointer;display:grid;place-items:center;padding:0}
 .bd-emos button img{width:28px;height:28px}
 .bd-emos button:active{transform:scale(.92)}
