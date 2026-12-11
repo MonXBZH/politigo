@@ -11,7 +11,7 @@ import * as W from "./wardrobe.mjs";
 import * as E from "./events.mjs";
 import {outfitLook,drawObject,dressColors} from "./looks.mjs";
 import {createLegend,volcanoRoom} from "./legend.mjs";
-import {createBatonDuel,screenOf,feedParts} from "./batonduel.mjs";
+import {createBatonDuel,screenOf,feedParts,slotChoices} from "./batonduel.mjs";
 import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,adventOutfitProgress,etProgress,
  cheersPhase,cheersClock,cheersNamesLine,cheersAnnounce,frontLine,newYearYear,newYearScreen,CHEERS_MS,CHEERS_REPLAY_MS,nyFrameDue} from "./noelui.mjs";
 import {endSummary,frontBar,challengeText,sentText,challengeLists,dareView,sendsOnDeath} from "./snowui.mjs";
@@ -1992,10 +1992,10 @@ function renderPlayer(body,set){
   const d=batonDuel(),w=watchable(),row=document.createElement("div");row.className="btn-row";
   let why="";
   if(d&&(d.role!=="spectator"||w))row.append(smallButton(d.role==="spectator"?(w==="live"?"🔴 Regarder le duel en direct":"📺 Regarder la rediffusion"):"⚔️ Ouvrir le duel du Bâton","go",()=>openBaton()));
-  else if(holder&&!mine){why=d?"Un duel pour le Bâton est déjà en cours.":typeof batonV.can==="string"?batonV.can:"";row.append(smallButton("⚔️ Défier pour le Bâton","go",batonChallenge,!!why));}
+  else if(holder&&!mine){why=d?"Un duel pour le Bâton est déjà en cours.":typeof batonV.can==="string"?batonV.can:"";row.append(smallButton("⚔️ Défier pour le Bâton","go",e=>{e.currentTarget.hidden=true;body.append(slotForm(row));$("#sheet-body .slot-form select")?.focus();},!!why));}
   if(row.childElementCount)body.append(row);
   if(why)body.append(fine(why));
-  else if(holder&&!mine&&!d)body.append(fine("Duel de rythme en 3 manches de 45 s, en direct si vous êtes en ligne tous les deux, sinon en différé puis rediffusé à 21 h. Un défi par semaine, sans XP ni FM en jeu."));
+  else if(holder&&!mine&&!d)body.append(fine("Duel de rythme en 3 manches de 45 s, en direct (créneau convenu ou tout de suite) ou contre le fantôme du challenger. Un défi par jour, sans XP ni FM en jeu."));
  }
  if(mine)return;
  const why=R.duelBlock(S,duelData?.minLevel??R.DUEL.minLevel),o=Array.isArray(duelData?.opponents)?duelData.opponents.find(x=>x?.name===r.name):null;
@@ -2021,9 +2021,9 @@ function setBaton(v){batonV=v&&typeof v==="object"?v:null;refresh();liveSheet(tr
 // What waits for this player in the duel: an invite, his part to play, her answer.
 function batonTodo(){
  const d=batonDuel();if(!d)return "";
- if(d.role==="bearer"&&d.status==="invited")return "invite";
+ if(d.role==="challenger"&&d.status==="invited")return "invite";
  if(d.role==="challenger"&&d.status==="c_play")return "play";
- if(d.role==="bearer"&&(d.status==="b_wait"||d.status==="b_play"))return "answer";
+ if(d.role==="bearer"&&["b_wait","booked","b_play"].includes(d.status))return "answer";
  return "";
 }
 const batonSig=()=>{const v=batonV,d=batonDuel();return v?`${v.holder?.name||""}|${v.can??""}|${v.warn?1:0}|${d?`${d.id}${d.status}${d.role}`:""}`:"";};
@@ -2032,11 +2032,32 @@ const watchable=()=>{const d=batonDuel(),s=screenOf(d,serverNow());return s==="l
 let batonTimer=0;
 // The full view comes with /api/me: reloaded (once for a burst of events) when the duel moves.
 function batonReload(){clearTimeout(batonTimer);batonTimer=setTimeout(async()=>{if(!S)return;const r=await api("GET","/api/me");if(r.ok&&S){applyMe(r);setBaton(r.baton??batonV);}},300);}
-async function batonChallenge(){
- const r=await send({op:"challenge"},"/api/baton");if(!r?.ok)return;
+async function batonChallenge(slots=[]){
+ const r=await send({op:"challenge",slots},"/api/baton");if(!r?.ok)return;
  if(r.baton)setBaton(r.baton);
- toast(batonDuel()?.status==="invited"?`${batonDuel().b} est en ligne : le duel lui est proposé en direct.`:"Défi lancé : joue ta partie maintenant.",true);
+ toast("Défi lancé : joue ta partie maintenant.",true);
  openBaton();
+}
+// « Proposer un direct ? »: up to 3 quarter-hour slots (a day and an hour each) the bearer may book; none = no live offer.
+function slotForm(row){
+ const f=document.createElement("form"),all=slotChoices(serverNow()),tz=R.timeZone(),key=t=>new Date(t).toLocaleDateString("fr-FR",{timeZone:tz});
+ const day0=serverNow(),names=[`aujourd'hui`,"demain","après-demain"],days=[];
+ for(const t of all){const k=key(t);if(!days.some(x=>x.k===k)){const i=[0,1,2].find(i=>key(day0+i*864e5)===k);days.push({k,label:i!=null?names[i]:new Date(t).toLocaleDateString("fr-FR",{timeZone:tz,weekday:"long"})});}}
+ f.className="slot-form";
+ const h=document.createElement("p");h.className="fine";h.textContent="Proposer un direct ? Choisis jusqu'à 3 créneaux : le porteur en prendra un, ou jouera contre ton fantôme. Aucun créneau, c'est le fantôme seul.";f.append(h);
+ const rows=[];
+ for(let i=1;i<=3;i++){
+  const mk=(label,cls)=>{const s=document.createElement("select"),l=document.createElement("label");l.className=cls;l.append(label+" ",s);return [l,s];};
+  const [ld,sd]=mk(`Créneau ${i} : jour`,"slot-day"),[lh,sh]=mk("heure","slot-hour");
+  sd.append(new Option("— aucun —",""));for(const d of days)sd.append(new Option(d.label,d.k));
+  const fill=()=>{sh.replaceChildren();sh.disabled=!sd.value;for(const t of all)if(key(t)===sd.value)sh.append(new Option(new Date(t).toLocaleTimeString("fr-FR",{timeZone:tz,hour:"2-digit",minute:"2-digit"}),String(t)));};
+  sd.addEventListener("change",fill);fill();
+  const r=document.createElement("div");r.className="slot-row";r.append(ld,lh);f.append(r);rows.push([sd,sh]);
+ }
+ const go=smallButton("Défier","go",()=>{});go.type="submit";
+ f.append(go);
+ f.addEventListener("submit",e=>{e.preventDefault();const s=[...new Set(rows.filter(([d])=>d.value).map(([,h])=>Number(h.value)))].sort((a,b)=>a-b);go.disabled=true;batonChallenge(s).finally(()=>{go.disabled=false;});});
+ return f;
 }
 function openBaton(from){if(!batonDuel())return;closeSheet();bd.open(from||document.activeElement);}
 function batonEvent(v){
@@ -2048,10 +2069,10 @@ function batonEvent(v){
  if(pub){const same=pub.duel&&d&&pub.duel.id===d.id;setBaton({...pub,can:"can" in pub?pub.can:batonV?.can,duel:pub.duel?{...pub.duel,role:pub.duel.role||(same?d.role:"spectator")}:null});}
  if(v.kind==="round"||v.kind==="over"){bd.onEvent(v);return;}
  // The challenger's part is in: the bearer's turn (the server also sends a push).
- if(batonTodo()==="answer"&&was!=="answer"&&!bd.isOpen()){const x=batonDuel();banner("⚔️ À toi de défendre le Bâton",`${x.c} a joué sa partie : tu as jusqu'à ${when(x.expires)} pour jouer la tienne, contre son fantôme.`,{label:"Jouer",fn:()=>openBaton()},()=>batonDuel()?.id!==x.id||batonDuel()?.status!=="b_wait");}
+ if(batonTodo()==="answer"&&was!=="answer"&&!bd.isOpen()){const x=batonDuel();banner("⚔️ À toi de défendre le Bâton",`${x.c} a joué sa partie : tu as jusqu'à ${when(x.expires)} pour choisir un créneau ou jouer contre son fantôme.`,{label:"Jouer",fn:()=>openBaton()},()=>batonDuel()?.id!==x.id||batonDuel()?.status!=="b_wait");}
  if(v.kind==="invite"){
-  const d2=batonDuel(),who=typeof v.c==="string"?v.c.slice(0,40):d2?.id===v.id?d2.c:"Un rival",text=`${who} te défie pour le Bâton de feu ! En direct maintenant, ou plus tard (48 h).`;
-  banner("⚔️ Défi pour le Bâton de feu",text,{label:"Répondre",fn:()=>openBaton()},()=>batonDuel()?.id===v.id&&batonDuel()?.status!=="invited");notifyHidden(text,`baton-${v.id}`);
+  const d2=batonDuel(),who=typeof v.b==="string"?v.b.slice(0,40):d2?.id===v.id?d2.b:"Le porteur",text=`${who} te propose un duel en direct pour le Bâton de feu, tout de suite. Accepte, ou il choisira un autre moment.`;
+  banner("⚡ Direct proposé pour le Bâton",text,{label:"Répondre",fn:()=>openBaton()},()=>batonDuel()?.id===v.id&&batonDuel()?.status!=="invited");notifyHidden(text,`baton-${v.id}`);
  }else if(v.kind==="replay")banner("📺 Rediffusion du duel pour le Bâton de feu","Le duel passe dans l'arène, maintenant : viens découvrir qui l'emporte.",{label:"Regarder",fn:()=>openBaton()});
  else if(v.kind==="freed"){banner("🔥 Le Bâton de feu attend un nouveau maître…","La flamme s'est éteinte : le Bâton est retourné dans l'urne.");if(batonV)setBaton({...batonV,holder:null,mine:false,warn:false,duel:null});if(bd.isOpen())bd.close();}
  else if(v.kind==="warn")banner("🔥 La flamme du Bâton vacille…","Ta Flamme passe sous 200 : sous 150, le Bâton retournera dans l'urne.");
@@ -2067,12 +2088,12 @@ $("#bd-watch").addEventListener("click",e=>openBaton(e.currentTarget));
 function renderBatonBlock(body){
  const d=batonDuel();if(!d)return;
  const now=serverNow(),w=watchable(),exp=Number(d.expires)||0,mins=ms=>leftLabel(Math.max(0,ms));
- const sub={invited:d.role==="bearer"?`${d.c} te défie : en direct maintenant, ou plus tard.`:`En attente de la réponse de ${d.b}.`,
-  live:"En direct : la partie se joue maintenant.",
+ const sub={invited:d.role==="challenger"?`${d.b} te propose un direct maintenant.`:`En attente de la réponse de ${d.c}.`,
+  live:d.lobby?"Salle d'attente du direct.":"En direct : la partie se joue maintenant.",queued:d.role==="challenger"&&d.queue?`Tu es ${d.queue.pos}ᵉ dans la file.`:"Dans la file.",booked:`Direct ${d.slot?when(d.slot):"convenu"}.`,lapsed:"Défi expiré.",
   c_play:d.role==="challenger"?`Joue ta partie maintenant${exp?` (encore ${mins(exp-now)})`:""}.`:`${d.c} joue sa partie.`,
   b_wait:d.role==="bearer"?`${d.c} a joué sa partie : à toi${exp?`, avant ${when(exp)}`:""}.`:`À ${d.b} de jouer${exp?`, avant ${when(exp)}`:""}.`,
   b_play:d.role==="bearer"?"Ta partie est commencée : finis-la.":`${d.b} joue sa partie.`,
-  scheduled:`Rediffusion ${d.replayAt?when(d.replayAt):"ce soir à 21 h"}.`,held:"Vérification par l'arbitre en cours.",done:"Duel terminé.",forfeit:"Duel terminé (sans réponse).",void:"Duel annulé.",annulled:"Duel annulé."}[d.status]||"";
+  scheduled:`Rediffusion ${d.replayAt?when(d.replayAt):"bientôt"}.`,held:"Vérification par l'arbitre en cours.",done:"Duel terminé.",forfeit:"Duel terminé (sans réponse).",void:"Duel annulé.",annulled:"Duel annulé."}[d.status]||"";
  body.append(blockTitle("Duel du Bâton"),list(itemButton(`${d.c} contre ${d.b}`,w?`${w==="live"?"En direct":"Rediffusion"} dans l'arène. ${sub}`:sub,batonTodo()?"À toi":w?"Regarder":"Ouvrir",false,()=>openBaton())));
 }
 

@@ -105,3 +105,17 @@ test("cheers: the six of duel.mjs, each drawn (an emoji or the game's own svg)",
  for(const e of BD.cheers)assert.ok(B.CHEERS[e]||B.cheerSrc(e).endsWith(`/${e}.svg`));
  assert.deepEqual(Object.keys(B.JUDGE).sort(),["e","g","m","p","x"]);
 });
+
+import {readFileSync} from "node:fs";
+test("slotChoices: quarter-hours from 30 min to 48 h",()=>{
+ const now=Date.UTC(2026,11,11,10,7,31),l=B.slotChoices(now);
+ assert.ok(l[0]>=now+BD.slotLead&&l[0]<now+BD.slotLead+BD.slotStep&&l[0]%BD.slotStep===0);
+ assert.ok(l.at(-1)<=now+BD.slotAhead&&l.at(-1)>now+BD.slotAhead-BD.slotStep);
+ assert.ok(l.every((v,i)=>!i||v-l[i-1]===BD.slotStep));
+ assert.ok(l.length===190||l.length===191,String(l.length));
+ assert.deepEqual(B.slotChoices(NaN),[]);
+});
+test("batonduel.mjs: no text of the old 48 h / 21 h / respite model is left",()=>{
+ const s=readFileSync(new URL("../web/batonduel.mjs",import.meta.url),"utf8");
+ for(const w of ["48 h","21 h","répit","7 jours","trois jours","Le Bâton part à"])assert.ok(!s.includes(w),w);
+});
