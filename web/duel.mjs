@@ -10,8 +10,11 @@ export const BD={
  push:{p:0.07,g:0.04,miss:0.02,stray:0.03},comboMax:30,comboDiv:60,
  lookahead:3000,countdown:3500,pause:3000,maxPresses:400,
  // who may play, and when (the server's rules; the browser shows them)
- minFlame:200,keepFlame:150,warnFlame:200,respiteMs:3*864e5,weekMs:7*864e5,answerMs:48*36e5,inviteMs:5*6e4,
+ minFlame:200,keepFlame:150,warnFlame:200,respiteMs:3*864e5,weekMs:7*864e5,answerMs:24*36e5,inviteMs:5*6e4,
  soloMs:20*6e4,playMs:20*6e4,replayHour:21,replayLead:30*6e4,spectatorDelay:3000,
+ // live slots: quarter-hour starts, 30 min to 48 h ahead, at most three; the lapse costs a quarter (at least 50)
+ perDay:2,slotMax:3,slotStep:15*6e4,slotLead:30*6e4,slotAhead:48*36e5,slotPickLead:15*6e4,slotWait:10*6e4,
+ slotRemind:10*6e4,slotGrace:2*36e5,lapsePct:0.25,lapseMin:50,successorSeen:48*36e5,replaysShown:5,replaysDays:7,
  cheers:["fire","swords","horns","clap","saucisse","mega-saucisse"]
 };
 
@@ -123,3 +126,19 @@ export function timeline(v){
  let t=0;const rounds=v.rounds.map(r=>{const start=t+BD.countdown,end=start+r.over.t;t=end+BD.pause;return {n:r.n,start,end};});
  return {rounds,total:t};
 }
+
+// A player's chosen slots for a challenge: quarter-hour starts (absolute, so every browser agrees), each between 30 min
+// and 48 h from now. undefined is "none chosen"; anything malformed is null, never a half-valid list.
+export function slotsOf(x,now){
+ if(x===undefined)return [];
+ if(!Array.isArray(x)||x.length>BD.slotMax)return null;
+ const ok=x.every(v=>Number.isInteger(v)&&v%BD.slotStep===0&&v>=now+BD.slotLead&&v<=now+BD.slotAhead);
+ const s=[...x].sort((a,b)=>a-b);
+ return ok&&s.every((v,i)=>!i||v>s[i-1])?s:null;
+}
+
+// The flame lost by a player who let a slot lapse: a quarter of it, but never less than lapseMin, never below zero.
+export function lapseFlame(pts){return Math.round(Math.max(0,pts-Math.max(BD.lapseMin,pts*BD.lapsePct))*100)/100;}
+
+// Who takes the bearer's place, best first: the highest score, the older account on a tie. Returns the ids only.
+export function successorsOf(cands){return [...cands].sort((a,b)=>b.score-a.score||a.created-b.created).map(c=>c.id);}
