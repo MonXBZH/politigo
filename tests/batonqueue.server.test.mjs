@@ -1,6 +1,7 @@
 // The Duel du Bâton's queue on a real server (1.13.0): one challenge a day and one open at a time (two parallel ones
 // make one row), slots checked, then the FIFO queue of the bearer, her two duels a day, and a challenger who no
-// longer qualifies dropped. Long deadlines are set by rewriting the stored duels while the server is down.
+// longer qualifies dropped. Then the bearer's choice (a booked slot, live now, the ghost), the waiting
+// room and the absences. Long deadlines are set by rewriting the stored duels while the server is down.
 import {test,before,after} from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync,writeFileSync} from "node:fs";
@@ -64,14 +65,15 @@ function stream(c){
  return {events,close:()=>ac.abort()};
 }
 
-let A,P,Q,C1,C2,C3,C4;
+let A,P,Q,C1,C2,C3,C4,X=[];
 before(async()=>{
  dir=mkdtempSync(join(tmpdir(),"pgbq-"));LOG=join(dir,"fetch.log");writeFileSync(LOG,"");
  proc=await boot(PORT,dir,env());
  A=await player(PORT,"Porteuse A","left");P=await player(PORT,"File P","right");Q=await player(PORT,"File Q");
  C1=await player(PORT,"File C1","right");C2=await player(PORT,"File C2");C3=await player(PORT,"File C3","right");C4=await player(PORT,"File C4");
+ for(let i=1;i<=6;i++)X.push(await player(PORT,"File X"+i,i%2?"left":"right"));
  db=new DatabaseSync(join(dir,"t.db"),{timeout:5000});
- await down(()=>{for(const c of [A,P,Q,C1,C2,C3,C4])edit(c.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ await down(()=>{for(const c of [A,P,Q,C1,C2,C3,C4,...X])edit(c.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
 });
 after(async()=>{try{db.close();}catch{}await stop(proc);});
 
@@ -120,4 +122,75 @@ test("the queue: FIFO, the bearer's two a day, a challenger who no longer qualif
   edit(C3.name,S=>{S.flame.pts=100;});
  });
  assert.ok(await until(()=>statusOf(C3)==="void"&&statusOf(C4)==="b_wait",8000),"C3 dropped, C4 at the head");
+});
+
+// ---- the bearer's choice (1.13.0). Each test starts from a bearer with no duel and no head today.
+function patch(id,fn){const r=db.prepare("SELECT data,expires FROM baton_duels WHERE id=?").get(id),row={data:JSON.parse(r.data),expires:r.expires};fn(row);db.prepare("UPDATE baton_duels SET data=?,expires=? WHERE id=?").run(JSON.stringify(row.data),row.expires,id);}
+const clear=()=>down(()=>{
+ for(const r of db.prepare("SELECT id FROM baton_duels").all())patch(r.id,x=>{if(x.data.headAt)x.data.headAt-=2*864e5;});
+ db.prepare("UPDATE baton_duels SET status='void',resolved=? WHERE status NOT IN ('void','done','lapsed','forfeit')").run(Date.now());
+});
+const base=()=>Math.ceil((Date.now()+BD.slotLead+120e3)/BD.slotStep)*BD.slotStep;
+async function toWait(c){
+ const s1=base(),r=await bat(c,{op:"challenge",slots:[s1,s1+36e5]});assert.equal(r.status,200,JSON.stringify(r.json));
+ const id=r.json.duel.id;await solo(c,id);assert.equal(statusOf(c),"b_wait");return {id,s1};
+}
+const rowOf=id=>{const r=db.prepare("SELECT * FROM baton_duels WHERE id=?").get(id);return {...r,data:JSON.parse(r.data)};};
+
+test("a booked slot: both ready, a live duel on a fresh seed",async()=>{
+ await clear();
+ const c=X[0],{id,s1}=await toWait(c),soloSeed=rowOf(id).seed;
+ const v=(await me(A)).baton.duel;assert.deepEqual(v.slots,[s1,s1+36e5]);assert.equal(v.cOnline,false);
+ const bad=await bat(A,{op:"pick",id,slot:s1+BD.slotStep});assert.equal(bad.status,422);assert.equal(bad.json.error,"Ce créneau n'est plus possible.");
+ assert.equal((await bat(c,{op:"pick",id,slot:s1})).status,422,"only the bearer chooses");
+ const ok=await bat(A,{op:"pick",id,slot:s1});assert.equal(ok.status,200,JSON.stringify(ok.json));
+ assert.equal(statusOf(c),"booked");assert.equal((await me(c)).baton.duel.slot,s1);
+ await down(()=>patch(id,x=>{x.data.slot=Date.now()+2000;}));
+ assert.ok(await until(()=>statusOf(c)==="live",8000),"the room opens at the slot");
+ assert.equal(rowOf(id).data.lobby,"slot");assert.deepEqual((await me(c)).baton.duel.ready,{c:false,b:false});
+ const [rc,rb]=await Promise.all([playRound(c,id,0,{seed:11}),playRound(A,id,0,{seed:21})]);
+ assert.ok(rc.over&&rb.over);
+ const row=rowOf(id);assert.equal(row.mode,"live");assert.notEqual(row.seed,soloSeed);assert.equal(row.data.lobby,undefined);
+});
+
+test("absent at the slot: the bearer alone, the challenger alone, nobody",async()=>{
+ const room=async(c,ready)=>{
+  await clear();const {id}=await toWait(c);const slot=Date.now()-11*60e3;
+  await down(()=>{patch(id,x=>{x.data.lobby="slot";x.data.slot=slot;x.data.ready=ready;x.expires=Date.now()-1000;});db.prepare("UPDATE baton_duels SET status='live' WHERE id=?").run(id);});
+  return {id,slot};
+ };
+ let x=await room(X[1],{c:false,b:true});
+ assert.ok(await until(()=>statusOf(X[1])==="b_wait",8000),"the bearer alone: back to her choice");
+ let row=rowOf(x.id);assert.ok(row.expires>=x.slot+BD.slotGrace);assert.equal(row.data.lobby,undefined);
+ x=await room(X[2],{c:true,b:false});
+ assert.ok(await until(()=>statusOf(X[2])==="lapsed",8000),"the challenger alone: lapsed");assert.ok(rowOf(x.id).resolved);
+ x=await room(X[3],{c:false,b:false});
+ assert.ok(await until(()=>statusOf(X[3])==="b_wait",8000),"nobody: back to her choice");assert.ok(rowOf(x.id).expires>=x.slot+BD.slotGrace);
+});
+
+test("live now: the challenger accepts or declines",async()=>{
+ await clear();
+ const c=X[4],{id}=await toWait(c);
+ const off=await bat(A,{op:"pick",id,now:true});assert.equal(off.status,422);
+ const s=stream(c);try{
+  assert.ok(await until(()=>s.events.length>0),"stream open");
+  assert.equal((await me(A)).baton.duel.cOnline,true);
+  assert.equal((await bat(A,{op:"pick",id,now:true})).status,200);assert.equal(statusOf(c),"invited");
+  assert.ok(Math.abs(rowOf(id).expires-(Date.now()+BD.inviteMs))<10e3);
+  assert.equal((await bat(A,{op:"answer",id,live:false})).status,422,"the challenger answers");
+  assert.equal((await bat(c,{op:"answer",id,live:false})).status,200);assert.equal(statusOf(c),"b_wait");
+  assert.equal((await bat(A,{op:"pick",id,now:true})).status,200);
+  const r=await bat(c,{op:"answer",id,live:true});assert.equal(r.status,200,JSON.stringify(r.json));
+  const row=rowOf(id);assert.equal(row.status,"live");assert.equal(row.data.lobby,"now");assert.deepEqual(row.data.ready,{c:false,b:false});
+  assert.ok(Math.abs(row.expires-(Date.now()+BD.slotWait))<10e3);
+ }finally{s.close();}
+});
+
+test("from booked, the bearer may still play the ghost",async()=>{
+ await clear();
+ const c=X[5],{id,s1}=await toWait(c);
+ assert.equal((await bat(A,{op:"pick",id,slot:s1})).status,200);assert.equal(statusOf(c),"booked");
+ assert.equal((await bat(c,{op:"ready",id})).status,422,"the challenger waits for the slot");
+ const r=await bat(A,{op:"ready",id});assert.equal(r.status,200,JSON.stringify(r.json));
+ assert.equal(statusOf(c),"b_play");assert.equal(rowOf(id).data.slot,undefined);
 });

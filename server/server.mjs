@@ -1297,7 +1297,7 @@ const bq={
  recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? ORDER BY id DESC LIMIT 1"),
  queuedFor:db.prepare("SELECT * FROM baton_duels WHERE status='queued' AND bearer=? ORDER BY id"),
  headsOf:db.prepare("SELECT json_extract(data,'$.headAt') AS t FROM baton_duels WHERE bearer=? AND json_extract(data,'$.headAt')>?"),
- save:db.prepare("UPDATE baton_duels SET mode=?,status=?,expires=?,data=?,replay_at=?,ends_at=?,resolved=?,winner=?,flags=? WHERE id=?"),
+ save:db.prepare("UPDATE baton_duels SET mode=?,status=?,seed=?,expires=?,data=?,replay_at=?,ends_at=?,resolved=?,winner=?,flags=? WHERE id=?"),
  // One challenge a day per player, whatever its end (a lapsed one does not count).
  recentOf:db.prepare("SELECT created FROM baton_duels WHERE challenger=? AND status<>'lapsed' AND created>?"),
  of:db.prepare("SELECT * FROM baton_duels WHERE challenger=? OR bearer=? ORDER BY id DESC LIMIT 5"),
@@ -1315,7 +1315,7 @@ const bLoad=row=>{
  try{data=JSON.parse(row.data||"{}")||{};}catch{}try{fl=JSON.parse(row.flags||"[]");if(!Array.isArray(fl))fl=[];}catch{}
  return {...row,data,fl};
 };
-const bSave=d=>bq.save.run(d.mode,d.status,d.expires??null,JSON.stringify(d.data),d.replay_at??null,d.ends_at??null,d.resolved??null,d.winner??null,d.fl.length?JSON.stringify(d.fl):null,d.id);
+const bSave=d=>bq.save.run(d.mode,d.status,d.seed,d.expires??null,JSON.stringify(d.data),d.replay_at??null,d.ends_at??null,d.resolved??null,d.winner??null,d.fl.length?JSON.stringify(d.fl):null,d.id);
 const chartCache=new Map();
 function notesOf(d,n){const k=`${d.seed}:${n}`;let c=chartCache.get(k);if(!c){if(chartCache.size>12)chartCache.clear();c=D.chart(D.roundSeed(d.seed,n)).notes;chartCache.set(k,c);}return c;}
 const newRound=()=>({c:[],b:[],cUp:0,bUp:0,start:null,over:null,k:0});
@@ -1365,7 +1365,7 @@ function batonPromote(now){
  for(const row of bq.queuedFor.all(hold)){
   const d=bLoad(row),c=players.get(d.challenger);
   if(!c||c.suspended||canChallenge(c,now)){voidBaton(d,now);continue;}
-  d.status="b_wait";d.data.headAt=now;d.expires=now+BD.answerMs;bSave(d);batonChanged(d);
+  d.status="b_wait";d.data.headAt=now;d.data.due=d.expires=now+BD.answerMs;bSave(d);batonChanged(d);
   notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${c.name} te défie pour le Bâton de feu : choisis un créneau ou joue contre son fantôme, tu as ${BD.answerMs/36e5} h.`,tag:"baton",url:"/"});
   return;
  }
@@ -1392,7 +1392,10 @@ function duelPublic(d,p,now){
   replayAt:d.replay_at??null,endsAt:d.ends_at??null,n:d.data.n??0,wins:pub||hers?winsOf(d.data):null,result,
   // The round under way, for its players alone: a reload, on any device, shows the time it really has left.
   ...(role==="challenger"||role==="bearer"?{roundStart:cur?.start!=null&&!cur.over?cur.start:null}:{}),
-  ...queueOf(d,role)};
+  ...queueOf(d,role),
+  // The bearer's choice (slots still bookable, is the challenger here) then the booked slot and the waiting room.
+  ...(role==="bearer"&&d.status==="b_wait"?{slots:(d.data.slots||[]).filter(t=>t>=now+BD.slotPickLead&&t<=d.expires),cOnline:onlineIds().has(d.challenger)}:{}),
+  ...(d.data.slot!=null?{slot:d.data.slot}:{}),...(d.data.lobby?{lobby:d.data.lobby,ready:d.data.ready}:{})};
 }
 function batonView(p,now=Date.now()){
  const row=q.mythicOf.get(MYTHIC),h=row&&players.get(row.player_id),mine=!!p&&!!h&&h.id===p.id;
@@ -1530,23 +1533,43 @@ function batonCheck(p,now=Date.now()){
   notify(p.id,{title:"PolitiGo",body:`🔥 La flamme du Bâton vacille : sous ${BD.keepFlame} de Flamme, il retourne dans l'urne.`,tag:"baton",url:"/"});
  }else if(pts>=BD.warnFlame&&row.warned)bq.setWarned.run(0,MYTHIC);
 }
+// Back to the bearer's choice (a room nobody filled, a live declined): her own deadline, at least BD.slotGrace left.
+function backToWait(d,now,why){
+ d.status="b_wait";delete d.data.lobby;delete d.data.slot;d.data.ready={c:false,b:false};d.expires=Math.max(d.data.due??0,now+BD.slotGrace);
+ bSave(d);batonChanged(d);notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${why} Choisis un autre créneau ou joue contre son fantôme.`,tag:"baton",url:"/"});
+}
+// Placeholder until the lapse (the challenger came alone to a booked slot) gets its penalty.
+function batonLapse(d,now){d.status="lapsed";d.resolved=now;d.expires=null;bSave(d);batonChanged(d);batonPromote(now);}
+function lobbyOpen(d,lobby,at){d.status="live";d.data.lobby=lobby;d.data.ready={c:false,b:false};d.expires=at+BD.slotWait;bSave(d);batonChanged(d);}
+// Both are in the room: a fresh seed (the challenger's solo is not replayed) and the live duel proper.
+function lobbyStart(d){
+ d.seed=crypto.randomInt(0,2**32);d.data.rounds=Array.from({length:BD.rounds},newRound);d.data.n=0;d.mode="live";delete d.data.lobby;
+ for(const m of [bSeen,bCursor])for(const k of [...m.keys()])if(k.startsWith(d.id+":"))m.delete(k);
+}
 function batonReady(p,d,now){
  const side=p.id===d.challenger?"c":"b",data=d.data;
  // The bearer's first ready opens her part: the challenger's rounds stay, hers start afresh, 20 minutes for all.
- if(d.status==="b_wait"&&side==="b"){
+ if((d.status==="b_wait"||d.status==="booked")&&side==="b"){
+  if(d.status==="booked")notify(d.challenger,{title:"PolitiGo",body:`⚔️ ${p.name} joue finalement contre ton fantôme.`,tag:"baton",url:"/"});
+  delete data.slot;delete data.lobby;
   d.status="b_play";d.expires=now+BD.playMs;data.n=0;data.ready={c:false,b:false};
   for(const r of data.rounds){r.start=null;r.over=null;r.k=0;r.b=[];r.bUp=0;r.cUp=BD.round;}
   bSave(d);batonChanged(d);
  }
  if(!(d.status==="live"||(d.status==="c_play"&&side==="c")||(d.status==="b_play"&&side==="b")))
-  throw new HttpError(422,d.status==="invited"?"Le porteur n'a pas encore répondu.":BATON_OPEN.includes(d.status)?"Ce n'est pas ton tour de jouer.":"Ce duel est terminé.");
+  throw new HttpError(422,d.status==="invited"?"Le direct n'a pas encore été accepté.":BATON_OPEN.includes(d.status)?"Ce n'est pas ton tour de jouer.":"Ce duel est terminé.");
  const r=data.rounds[data.n];
- if(r.start==null){
+ if(r.start==null||data.lobby){   // in the room the rounds still on the row are the solo's
   if(d.status!=="live")startRound(d,now);
-  else{data.ready[side]=true;if(data.ready.c&&data.ready.b)startRound(d,now);else d.expires=Math.min(d.expires??Infinity,now+Math.round(60e3/BATON_K));}
+  else{
+   data.ready[side]=true;
+   if(data.ready.c&&data.ready.b){if(data.lobby)lobbyStart(d);startRound(d,now);}
+   else if(!data.lobby)d.expires=Math.min(d.expires??Infinity,now+Math.round(60e3/BATON_K));
+   if(data.lobby)batonChanged(d);   // the other sees you are here
+  }
   bSave(d);
  }
- return {n:data.n,start:r.start,now};
+ return {n:data.lobby?0:data.n,start:data.lobby?null:data.rounds[data.n].start,now};
 }
 // One batch: the sender's presses since the last one and how far into the round they have played (up).
 function batonPlay(p,d,b,now,req){
@@ -1614,6 +1637,18 @@ function batonWatch(now){
 // The clock of the open duel: expiries, the rounds nobody is sending to any more, the spectators, the replay.
 function batonStep(d,now){
  const data=d.data,r=data.rounds?.[data.n];
+ if(d.status==="invited"&&data.lobby)return now>=d.expires?backToWait(d,now,`${nameOf(d.challenger)} n'a pas répondu au direct.`):undefined;
+ if(d.status==="booked"){
+  const t=data.slot;
+  if(now>=t)return lobbyOpen(d,"slot",t);
+  if(now>=t-BD.slotRemind&&!data.reminded){data.reminded=true;bSave(d);for(const id of [d.challenger,d.bearer])notify(id,{title:"PolitiGo",body:"⚔️ Ton duel pour le Bâton de feu commence dans 10 minutes : entre dans la salle d'attente.",tag:"baton",url:"/"});}
+  return;
+ }
+ if(d.status==="live"&&data.lobby){
+  if(now<d.expires)return;
+  if(data.lobby==="slot"&&data.ready.c&&!data.ready.b)return batonLapse(d,now);
+  return backToWait(d,now,data.lobby==="slot"&&data.ready.b?`${nameOf(d.challenger)} n'est pas venu au créneau.`:"Le direct n'a pas eu lieu.");
+ }
  if(d.status==="invited"&&now>=d.expires){d.status="c_play";d.mode="deferred";d.expires=now+BD.soloMs;bSave(d);return batonChanged(d);}
  if(d.status==="c_play"&&now>=d.expires)return voidBaton(d,now,`${nameOf(d.challenger)} a abandonné son défi.`);
  if(d.status==="b_wait"&&now>=d.expires){d.data.forfeit=true;return batonResolve(d,now);}
@@ -1664,14 +1699,28 @@ async function batonRoute(req,res){
   broadcast("batonCheer",{e:b.e,side:b.side});
   return done({});
  }
- if(!["answer","ready","play"].includes(op))throw new HttpError(400,"Opération inconnue.");
+ if(!["pick","answer","ready","play"].includes(op))throw new HttpError(400,"Opération inconnue.");
  const d=Number.isSafeInteger(b.id)&&bLoad(bq.get.get(b.id));
  if(!d||(d.challenger!==p.id&&d.bearer!==p.id))throw refuse("Duel introuvable.");
  if(op==="answer"){
   if(typeof b.live!=="boolean")throw new HttpError(400,"live : true ou false.");
-  if(d.bearer!==p.id||d.status!=="invited")throw refuse("Ce défi n'attend pas ta réponse.");
-  if(b.live){d.status="live";d.mode="live";d.expires=now+BD.inviteMs;}else{d.status="c_play";d.mode="deferred";d.expires=now+BD.soloMs;}
-  bSave(d);batonChanged(d);
+  if(d.challenger!==p.id||d.status!=="invited")throw refuse("Ce défi n'attend pas ta réponse.");
+  if(b.live)lobbyOpen(d,"now",now);else backToWait(d,now,`${p.name} préfère le fantôme.`);
+  return done({});
+ }
+ if(op==="pick"){
+  if(d.bearer!==p.id||d.status!=="b_wait")throw refuse("Ce défi n'attend pas ton choix.");
+  if(b.now===true){
+   if(!onlineIds().has(d.challenger))throw refuse("Ton adversaire n'est pas en ligne.");
+   d.status="invited";d.data.lobby="now";d.expires=now+BD.inviteMs;bSave(d);batonChanged(d);
+   batonTo([d.challenger],{kind:"invite",id:d.id,b:p.name});
+   notify(d.challenger,{title:"PolitiGo",body:`⚔️ ${p.name} propose le duel pour le Bâton de feu en direct, maintenant.`,tag:"baton",url:"/"});
+  }else{
+   const t=b.slot;
+   if(!d.data.slots?.includes(t)||t<now+BD.slotPickLead||t>d.expires)throw refuse("Ce créneau n'est plus possible.");
+   d.status="booked";d.data.slot=t;d.expires=t;bSave(d);batonChanged(d);
+   notify(d.challenger,{title:"PolitiGo",body:`⚔️ ${p.name} a choisi un créneau pour le duel du Bâton de feu : ${new Date(t).toLocaleString("fr-FR",{timeZone:R.timeZone(),weekday:"long",hour:"2-digit",minute:"2-digit"})}.`,tag:"baton",url:"/"});
+  }
   return done({});
  }
  if(op==="ready")return done({round:batonReady(p,d,now)});
