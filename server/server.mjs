@@ -1335,7 +1335,8 @@ function pushOthers(except,body,tag){for(const {id} of q.subbedIds.all()){const 
 function batonChanged(d){
  if(!batonWon)return;
  const pub={kind:"state",baton:batonView(null)},own=new Map(),hold=q.mythicOf.get(MYTHIC)?.player_id;
- for(const id of [d?.challenger,d?.bearer,hold]){const p=id!=null&&players.get(id);if(p)own.set(id,{kind:"state",baton:batonView(p)});}
+ // Every challenger with a duel open (queued, soloing...) keeps his own view: his place in line moves when others do.
+ for(const id of [d?.challenger,d?.bearer,hold,...bq.open.all().map(r=>r.challenger)]){const p=id!=null&&players.get(id);if(p)own.set(id,{kind:"state",baton:batonView(p)});}
  for(const c of clients)sse(c.res,"baton",own.get(c.playerId)??pub);
 }
 // The player's own conditions to challenge ("" when met).

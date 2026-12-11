@@ -51,6 +51,19 @@ async function playRound(c,id,n,{acc=.9,sd=45,seed=1}={}){
 }
 async function solo(c,id){for(let n=0;n<BD.rounds;n++)await playRound(c,id,n,{seed:30+n});}
 
+function stream(c){
+ const ac=new AbortController(),events=[];
+ fetch(`http://127.0.0.1:${PORT}/events`,{headers:{Cookie:c.cookie},signal:ac.signal}).then(async r=>{
+  const dec=new TextDecoder();let buf="";
+  for await(const chunk of r.body){
+   buf+=dec.decode(chunk,{stream:true});let i;
+   while((i=buf.indexOf("\n\n"))>=0){const block=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=/^event: (.*)$/m.exec(block)?.[1],data=/^data: (.*)$/m.exec(block)?.[1];if(ev)events.push({ev,data:data&&JSON.parse(data)});}
+  }
+ }).catch(()=>{});
+ return {events,close:()=>ac.abort()};
+}
+
 let A,P,Q,C1,C2,C3,C4;
 before(async()=>{
  dir=mkdtempSync(join(tmpdir(),"pgbq-"));LOG=join(dir,"fetch.log");writeFileSync(LOG,"");
@@ -90,9 +103,13 @@ test("the queue: FIFO, the bearer's two a day, a challenger who no longer qualif
  assert.equal(statusOf(C2),"queued");assert.equal(statusOf(C3),"queued");
  assert.deepEqual((await me(C3)).baton.duel.queue,{pos:2,len:2});
  assert.equal((await me(A)).baton.duel.waiting,2);
- // C1 done (void): C2 takes the head
+ // C1 done (void): C2 takes the head; C3, queued with a stream open, keeps his own view with his new place
  await down(()=>db.prepare("UPDATE baton_duels SET status='void',resolved=? WHERE id=?").run(Date.now(),i1));
+ const s3=stream(C3);
  assert.ok(await until(()=>statusOf(C2)==="b_wait",8000),"C2 at the head");
+ assert.ok(await until(()=>s3.events.some(e=>e.ev==="baton"&&e.data.baton?.duel?.queue?.pos===1),5000),"C3 told his new place");
+ const last=s3.events.filter(e=>e.ev==="baton"&&e.data.baton).at(-1).data.baton.duel;s3.close();
+ assert.equal(last.role,"challenger");assert.deepEqual(last.queue,{pos:1,len:1});
  // C2 done: C3 waits, two heads today
  await down(()=>db.prepare("UPDATE baton_duels SET status='void',resolved=? WHERE id=?").run(Date.now(),i2));
  await sleep(1500);assert.equal(statusOf(C3),"queued");
