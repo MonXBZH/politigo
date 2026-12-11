@@ -13,7 +13,7 @@ export const CHANGELOG=[
   changed:[
    "L'Épervier est plus juste : pénalités plus douces (−1), les pièges ne s'accumulent plus d'une vague à l'autre, le bonus maximal arrive plus vite.",
    "Calendrier de l'Avent : les cases oubliées se rattrapent jusqu'au 31 décembre, cadeaux et tenues compris.",
-   "Le porteur a 24 h pour répondre : laisser un duel s'éteindre coûte cher."
+   "Le défendant a 24 h pour répondre : ignorer un défi coûte cher."
   ],
   fixed:["Dans l'arène, les bannières flottent enfin dans le bon sens."],
   admin:[]
