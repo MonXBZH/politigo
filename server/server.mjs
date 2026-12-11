@@ -1535,7 +1535,7 @@ function batonCheck(p,now=Date.now()){
 }
 // Back to the bearer's choice (a room nobody filled, a live declined): her own deadline, at least BD.slotGrace left.
 function backToWait(d,now,why){
- d.status="b_wait";delete d.data.lobby;delete d.data.slot;d.data.ready={c:false,b:false};d.expires=Math.max(d.data.due??0,now+BD.slotGrace);
+ d.status="b_wait";delete d.data.lobby;delete d.data.slot;delete d.data.reminded;d.data.ready={c:false,b:false};d.expires=Math.max(d.data.due??0,now+BD.slotGrace);
  bSave(d);batonChanged(d);notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${why} Choisis un autre créneau ou joue contre son fantôme.`,tag:"baton",url:"/"});
 }
 // Placeholder until the lapse (the challenger came alone to a booked slot) gets its penalty.
@@ -1577,7 +1577,7 @@ function batonPlay(p,d,b,now,req){
  if(!Number.isInteger(n)||n<0||n>=BD.rounds)throw new HttpError(400,"Manche inconnue.");
  const r=data.rounds?.[n],key=sideKey(d,n,side);
  // A deferred duel keeps each side to its own part: the challenger never hears how the bearer did before the replay.
- if(!r||(d.mode==="deferred"&&(side==="c"?!["c_play","b_wait"].includes(d.status):["invited","c_play","b_wait"].includes(d.status))))throw new HttpError(422,"Cette manche n'est pas en jeu.");
+ if(!r||d.data.lobby||(d.mode==="deferred"&&(side==="c"?!["c_play","b_wait"].includes(d.status):["invited","c_play","b_wait"].includes(d.status))))throw new HttpError(422,"Cette manche n'est pas en jeu.");
  const playing=d.status==="live"||(d.status==="c_play"&&side==="c")||(d.status==="b_play"&&side==="b");
  if(!r.over){
   if(!playing||n!==data.n)throw new HttpError(422,"Cette manche n'est pas en jeu.");
@@ -1620,7 +1620,7 @@ function batonSpectate(d,now){
 }
 // GET /api/baton/watch: the live round so far (delayed), or a replay once it has started; never a seed before that.
 function batonWatch(now){
- const d=bLoad(duelFor(null,now));if(!d)return null;
+ const d=bLoad(duelFor(null,now));if(!d||d.data.lobby)return null;   // the room still holds the solo: nothing to watch yet
  const who={id:d.id,c:nameOf(d.challenger),b:nameOf(d.bearer)};
  if(d.status==="live"){
   // The round the stream is on: the one just over keeps going, BD.spectatorDelay late, until the next one starts.
@@ -1705,7 +1705,7 @@ async function batonRoute(req,res){
  if(op==="answer"){
   if(typeof b.live!=="boolean")throw new HttpError(400,"live : true ou false.");
   if(d.challenger!==p.id||d.status!=="invited")throw refuse("Ce défi n'attend pas ta réponse.");
-  if(b.live)lobbyOpen(d,"now",now);else backToWait(d,now,`${p.name} préfère le fantôme.`);
+  if(b.live){lobbyOpen(d,"now",now);notify(d.bearer,{title:"PolitiGo",body:`⚡ ${p.name} a accepté le direct : rejoins l'arène, tu as 10 min.`,tag:"baton",url:"/"});}else backToWait(d,now,`${p.name} préfère le fantôme.`);
   return done({});
  }
  if(op==="pick"){

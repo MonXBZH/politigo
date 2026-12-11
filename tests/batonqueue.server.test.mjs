@@ -128,6 +128,7 @@ test("the queue: FIFO, the bearer's two a day, a challenger who no longer qualif
 function patch(id,fn){const r=db.prepare("SELECT data,expires FROM baton_duels WHERE id=?").get(id),row={data:JSON.parse(r.data),expires:r.expires};fn(row);db.prepare("UPDATE baton_duels SET data=?,expires=? WHERE id=?").run(JSON.stringify(row.data),row.expires,id);}
 const clear=()=>down(()=>{
  for(const r of db.prepare("SELECT id FROM baton_duels").all())patch(r.id,x=>{if(x.data.headAt)x.data.headAt-=2*864e5;});
+ db.prepare("UPDATE baton_duels SET created=created-2*864e5").run();   // one challenge a day: yesterday s
  db.prepare("UPDATE baton_duels SET status='void',resolved=? WHERE status NOT IN ('void','done','lapsed','forfeit')").run(Date.now());
 });
 const base=()=>Math.ceil((Date.now()+BD.slotLead+120e3)/BD.slotStep)*BD.slotStep;
@@ -183,6 +184,9 @@ test("live now: the challenger accepts or declines",async()=>{
   const r=await bat(c,{op:"answer",id,live:true});assert.equal(r.status,200,JSON.stringify(r.json));
   const row=rowOf(id);assert.equal(row.status,"live");assert.equal(row.data.lobby,"now");assert.deepEqual(row.data.ready,{c:false,b:false});
   assert.ok(Math.abs(row.expires-(Date.now()+BD.slotWait))<10e3);
+  // the room holds the solo: no spectator sees it, the bearer cannot read it as a round to play
+  assert.equal((await Q.call("GET","/api/baton/watch")).json.watch,null);
+  const pl=await bat(A,{op:"play",id,n:BD.rounds-1,up:0,presses:[]});assert.equal(pl.status,422);assert.equal(pl.json.error,"Cette manche n'est pas en jeu.");
  }finally{s.close();}
 });
 
@@ -193,4 +197,15 @@ test("from booked, the bearer may still play the ghost",async()=>{
  assert.equal((await bat(c,{op:"ready",id})).status,422,"the challenger waits for the slot");
  const r=await bat(A,{op:"ready",id});assert.equal(r.status,200,JSON.stringify(r.json));
  assert.equal(statusOf(c),"b_play");assert.equal(rowOf(id).data.slot,undefined);
+});
+
+test("a slot that falls back to the choice and is booked again reminds again",async()=>{
+ await clear();
+ const c=X[0],{id,s1}=await toWait(c),soon=()=>down(()=>patch(id,x=>{x.data.slot=Date.now()+5*60e3;}));
+ assert.equal((await bat(A,{op:"pick",id,slot:s1})).status,200);await soon();
+ assert.ok(await until(()=>rowOf(id).data.reminded===true,8000),"first reminder");
+ await down(()=>{patch(id,x=>{x.data.slot=Date.now()-11*60e3;x.expires=Date.now()-1000;});db.prepare("UPDATE baton_duels SET status='live' WHERE id=?").run(id);patch(id,x=>{x.data.lobby="slot";x.data.ready={c:false,b:false};});});
+ assert.ok(await until(()=>statusOf(c)==="b_wait",8000),"nobody came");assert.equal(rowOf(id).data.reminded,undefined);
+ assert.equal((await bat(A,{op:"pick",id,slot:s1})).status,200);await soon();
+ assert.ok(await until(()=>rowOf(id).data.reminded===true,8000),"reminded again");
 });

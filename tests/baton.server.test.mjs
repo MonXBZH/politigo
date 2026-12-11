@@ -164,7 +164,7 @@ test("a live duel: the strong challenger takes the staff from the weak bearer",a
  assert.ok(!wa.own.includes("baton"));assert.ok(wb.own.includes("baton"));assert.notEqual(wb.worn.object,"baton","not worn: he chooses");
  assert.ok(await until(()=>got(sObs,"mythic").length));assert.deepEqual(got(sObs,"mythic")[0],{name:B.name,camp:"right",from:A.name});
  assert.ok((await feed(obs)).some(e=>e.kind==="mythic"&&e.player===B.name&&e.text===`⚔️ ${B.name} a arraché le Bâton de feu des Apprix à ${A.name} !`));
- assert.ok(await until(()=>pushes(obs)>=1&&pushes(A)===2),"everyone else is pushed");
+ assert.ok(await until(()=>pushes(obs)>=1&&pushes(A)===3),"everyone else is pushed (A: asked, B accepted, staff moved)");
  const vb=(await me(B)).baton;assert.equal(vb.mine,true);assert.deepEqual(vb.duel.result,{winner:"c",how:"duel"});assert.deepEqual(vb.duel.wins,[overs.length,0]);
  // Every screen hears the state change; the replay of a live duel is public at once, and agrees with the referee.
  assert.ok(got(sObs,"baton").some(e=>e.kind==="state"&&e.baton.duel?.status==="done"&&!("role" in e.baton.duel)&&!("can" in e.baton)));
