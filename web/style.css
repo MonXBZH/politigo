@@ -541,6 +541,7 @@ body[data-season=noel],body[data-camp][data-season=noel]{--accent-2:#f4c84a;--bg
 .advent-box.today{background:#c8283a;border-color:#f4c84a;color:#fff;box-shadow:0 0 0 2px #f4c84a66,0 0 18px 4px #f4c84a88;animation:advent-glow 1.6s ease-in-out infinite alternate}
 .advent-box.open{background:#2f7d4f55;border-color:#7fd6a066;color:#bff0cf}
 .advent-box.missed{opacity:.4;border-style:dashed}
+.advent-box.missed.catchup{opacity:1;border-style:solid}
 .advent-box.later{color:var(--muted)}
 .advent-box.d24{border:2px solid #f4c84a;color:#f4c84a;background:#f4c84a22}
 .advent-box.today.d24{background:#c8283a;color:#fff}

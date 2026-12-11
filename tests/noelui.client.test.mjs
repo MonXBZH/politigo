@@ -138,7 +138,9 @@ test("adventCells: aria labels say the state, the text is ✓, · or the day",()
  const cell=d=>v.cells.find(c=>c.day===d);
  assert.equal(cell(7).label,"Case 7, à ouvrir");assert.equal(cell(7).text,"7");
  assert.equal(cell(2).label,"Case 2, ouverte");assert.equal(cell(2).text,"✓");
- assert.equal(cell(1).label,"Case 1, oubliée");assert.equal(cell(1).text,"·");
+ assert.equal(cell(1).label,"Case 1, oubliée : touche pour la rattraper");assert.equal(cell(1).text,"1");
+ const j=adventCells(st([2]),"noel",paris(2027,1,1));assert.equal(j.cells.find(c=>c.day===1).text,"·");assert.equal(j.cells.find(c=>c.day===1).label,"Case 1, oubliée");
+ const o=adventCells(st([7]),"noel",paris(2026,12,7));assert.match(o.note,/suivante t'attend demain\. Tes cases oubliées se rattrapent/);
  assert.equal(cell(9).label,"Case 9, pas encore");assert.equal(cell(9).text,"9");
 });
 

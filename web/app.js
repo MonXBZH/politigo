@@ -1873,7 +1873,7 @@ function renderAdvent(body,set){
  set("🎁 Calendrier de l'Avent","Une case par jour, du 1er au 24 décembre : des jauges, des bulletins et des tenues de Noël, jamais de FM.");
  const grid=document.createElement("div");grid.className="advent-grid";grid.setAttribute("role","group");grid.setAttribute("aria-label","Les 24 cases du calendrier");
  for(const c of v.cells){
-  const b=document.createElement("button");b.type="button";b.className=`advent-box ${c.state}${c.gold?" d24":""}`;
+  const b=document.createElement("button");b.type="button";b.className=`advent-box ${c.state}${c.gold?" d24":""}${c.canOpen?" catchup":""}`;
   b.textContent=c.text;b.setAttribute("aria-label",c.label);if(c.state==="today")b.setAttribute("aria-current","date");
   b.addEventListener("click",()=>adventTap(c,v));grid.append(b);
  }
