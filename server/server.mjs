@@ -1279,21 +1279,27 @@ function missionDue(p){
 
 // ===================================================================== THE DUEL DU BÂTON (the staff changes hands)
 // Anyone with a bright Flamme may challenge the bearer: live when she is online and accepts, else deferred (the
-// challenger plays his three rounds now, she plays hers within 48 h against his ghost, then everyone watches the replay
+// challenger plays his three rounds now, then queues for the bearer, who has 24 h to answer once he is first in line and plays hers against his ghost, then everyone watches the replay
 // at 21:00 and the staff moves at its end). web/duel.mjs deals the charts and referees; this side only keeps the clock,
 // takes the presses in small batches (never ahead of time, never rewriting the past) and reveals the chart a few
 // seconds ahead. A round's times are ms from its start; BATON_K speeds the clock on a test server only.
-const BD=D.BD,BATON_OPEN=["invited","live","c_play","b_wait","b_play","scheduled","held"],PLAYING=new Set(["live","c_play","b_play"]);
+const BD=D.BD,BATON_OPEN=["invited","live","c_play","queued","b_wait","booked","b_play","scheduled","held"],PLAYING=new Set(["live","c_play","b_play"]);
+// The duel that engages the bearer (one at a time). "scheduled" (the replay still to come, the staff not moved yet) goes until the new flow drops it.
+const HEAD=["b_wait","booked","invited","live","b_play","held","scheduled"],IN=l=>l.map(s=>`'${s}'`).join(",");
 const SILENT_MS=2000,BATON_TICK=500;   // a side silent for 2 s is taken as pressing nothing; the referee's own pace
 const bq={
  insert:db.prepare("INSERT INTO baton_duels(challenger,bearer,seed,mode,status,created,expires,data) VALUES(?,?,?,?,?,?,?,?)"),
  get:db.prepare("SELECT * FROM baton_duels WHERE id=?"),
- open:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${BATON_OPEN.map(s=>`'${s}'`).join(",")}) ORDER BY id`),
- latest:db.prepare("SELECT * FROM baton_duels ORDER BY id DESC LIMIT 1"),
+ open:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) ORDER BY id`),
+ // What a screen shows: the player's own open duel, else the head, else the last one resolved within 24 h.
+ mineOpen:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) AND (challenger=? OR (bearer=? AND status IN (${IN(HEAD)}))) ORDER BY id LIMIT 1`),
+ head:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(HEAD)}) ORDER BY id LIMIT 1`),
+ recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? ORDER BY id DESC LIMIT 1"),
+ queuedFor:db.prepare("SELECT * FROM baton_duels WHERE status='queued' AND bearer=? ORDER BY id"),
+ headsOf:db.prepare("SELECT json_extract(data,'$.headAt') AS t FROM baton_duels WHERE bearer=? AND json_extract(data,'$.headAt')>?"),
  save:db.prepare("UPDATE baton_duels SET mode=?,status=?,expires=?,data=?,replay_at=?,ends_at=?,resolved=?,winner=?,flags=? WHERE id=?"),
- // The week between two challenges counts from the player's last Bâton duel, in either seat, whatever its end.
- lastOf:db.prepare("SELECT created FROM baton_duels WHERE challenger=? OR bearer=? ORDER BY id DESC LIMIT 1"),
- defended:db.prepare("SELECT resolved FROM baton_duels WHERE bearer=? AND winner=? AND status='done' ORDER BY resolved DESC LIMIT 1"),
+ // One challenge a day per player, whatever its end (a lapsed one does not count).
+ recentOf:db.prepare("SELECT created FROM baton_duels WHERE challenger=? AND status<>'lapsed' AND created>?"),
  of:db.prepare("SELECT * FROM baton_duels WHERE challenger=? OR bearer=? ORDER BY id DESC LIMIT 5"),
  held:db.prepare("SELECT * FROM baton_duels WHERE status='held' ORDER BY id DESC LIMIT 50"),
  flaggedOf:db.prepare("SELECT * FROM baton_duels WHERE flags IS NOT NULL AND created>? AND (challenger=? OR bearer=?) ORDER BY id DESC LIMIT 20"),
@@ -1332,24 +1338,48 @@ function batonChanged(d){
  for(const id of [d?.challenger,d?.bearer,hold]){const p=id!=null&&players.get(id);if(p)own.set(id,{kind:"state",baton:batonView(p)});}
  for(const c of clients)sse(c.res,"baton",own.get(c.playerId)??pub);
 }
+// The player's own conditions to challenge ("" when met).
+function canChallenge(p,now=Date.now()){
+ if(p.state.lvl<DUEL_MIN_LEVEL)return `Les duels s'ouvrent au niveau ${DUEL_MIN_LEVEL}.`;
+ if(now-p.created<DUEL_MIN_AGE)return "Ton compte est trop récent pour les duels.";
+ if((p.state.flame?.pts??0)<BD.minFlame)return `Ta Flamme doit atteindre ${BD.minFlame} pour défier le porteur.`;
+ return "";
+}
 // Why p cannot challenge the bearer right now ("" when he can).
 function batonWhy(p,now=Date.now()){
  const h=players.get(q.mythicOf.get(MYTHIC)?.player_id);
  if(!h)return "Le Bâton de feu est dans l'urne.";
  if(h.id===p.id)return "Tu portes déjà le Bâton.";
- if(p.state.lvl<DUEL_MIN_LEVEL)return `Les duels s'ouvrent au niveau ${DUEL_MIN_LEVEL}.`;
- if(now-p.created<DUEL_MIN_AGE)return "Ton compte est trop récent pour les duels.";
- if((p.state.flame?.pts??0)<BD.minFlame)return `Ta Flamme doit atteindre ${BD.minFlame} pour défier le porteur.`;
+ const own=canChallenge(p,now);if(own)return own;
  if(h.suspended)return "Le porteur ne peut pas être défié pour l'instant.";
- if(bq.open.all().length)return "Un duel pour le Bâton est déjà en cours.";
- const last=bq.lastOf.get(p.id,p.id)?.created;
- if(last!=null&&now-last<BD.weekMs){const n=Math.ceil((last+BD.weekMs-now)/864e5);return `Un défi pour le Bâton par semaine : reviens dans ${n} jour${n>1?"s":""}.`;}
- const def=bq.defended.get(h.id,h.id)?.resolved;
- if(def!=null&&now-def<BD.respiteMs)return `Le porteur a ${BD.respiteMs/864e5} jours de répit après sa défense.`;
+ if(bq.mineOpen.get(p.id,-1))return "Ton défi est déjà en cours.";
+ if(bq.recentOf.all(p.id,now-2*864e5).some(r=>dayNow(r.created)===dayNow(now)))return "Un défi pour le Bâton par jour : reviens demain.";
  return "";
+}
+// When no duel is at the head and the bearer has a place left today, the oldest queued challenger who still qualifies
+// takes it (the others are dropped without penalty). Called at every tick and after every end of duel.
+function batonPromote(now){
+ const hold=q.mythicOf.get(MYTHIC)?.player_id;if(hold==null||bq.head.get())return;
+ if(bq.headsOf.all(hold,now-2*864e5).filter(r=>dayNow(r.t)===dayNow(now)).length>=BD.perDay)return;
+ for(const row of bq.queuedFor.all(hold)){
+  const d=bLoad(row),c=players.get(d.challenger);
+  if(!c||c.suspended||canChallenge(c,now)){voidBaton(d,now);continue;}
+  d.status="b_wait";d.data.headAt=now;d.expires=now+BD.answerMs;bSave(d);batonChanged(d);
+  notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${c.name} te défie pour le Bâton de feu : choisis un créneau ou joue contre son fantôme, tu as ${BD.answerMs/36e5} h.`,tag:"baton",url:"/"});
+  return;
+ }
+}
+function duelFor(p,now=Date.now()){
+ return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||bq.recent.get(now-864e5)||null;
 }
 // The duel as p sees it (p null: every other screen). A deferred duel's outcome is the replay's: until its end only the
 // bearer, who played last, knows it.
+function queueOf(d,role){
+ if(role==="bearer")return {waiting:bq.queuedFor.all(d.bearer).length};
+ if(role!=="challenger"||!["queued","c_play"].includes(d.status))return {};
+ const ids=bq.queuedFor.all(d.bearer).map(r=>r.id),i=ids.indexOf(d.id),len=i<0?ids.length+1:ids.length;
+ return {queue:{pos:i<0?len:i+1,len}};
+}
 function duelPublic(d,p,now){
  if(!d||!(BATON_OPEN.includes(d.status)||(d.resolved&&now-d.resolved<864e5)))return null;
  const role=!p?null:p.id===d.challenger?"challenger":p.id===d.bearer?"bearer":"spectator";
@@ -1360,14 +1390,15 @@ function duelPublic(d,p,now){
  return {id:d.id,mode:d.mode,status:d.status,...(role?{role}:{}),c:nameOf(d.challenger),b:nameOf(d.bearer),expires:d.expires??null,
   replayAt:d.replay_at??null,endsAt:d.ends_at??null,n:d.data.n??0,wins:pub||hers?winsOf(d.data):null,result,
   // The round under way, for its players alone: a reload, on any device, shows the time it really has left.
-  ...(role==="challenger"||role==="bearer"?{roundStart:cur?.start!=null&&!cur.over?cur.start:null}:{})};
+  ...(role==="challenger"||role==="bearer"?{roundStart:cur?.start!=null&&!cur.over?cur.start:null}:{}),
+  ...queueOf(d,role)};
 }
 function batonView(p,now=Date.now()){
  const row=q.mythicOf.get(MYTHIC),h=row&&players.get(row.player_id),mine=!!p&&!!h&&h.id===p.id;
  const out={holder:h?{name:h.name,camp:h.state.camp}:null,mine};
  if(mine){out.flame=Math.floor(p.state.flame?.pts??0);out.warn=out.flame<BD.warnFlame;}
  else if(p&&h)out.can=batonWhy(p,now);
- out.duel=duelPublic(bLoad(bq.latest.get()),p,now);
+ out.duel=duelPublic(bLoad(duelFor(p,now)),p,now);
  return out;
 }
 function batonFlag(d,side,n,flags){
@@ -1400,12 +1431,10 @@ function batonReferee(d,now){
  for(const side of solo?["c"]:d.status==="live"?["c","b"]:["b"]){const f=D.flagsOf(s.stats[side==="c"?0:1],r[side],notes);if(f.length)batonFlag(d,side,n,f);}
  const wins=winsOf(data),decided=!solo&&(wins[0]>=BD.wins||wins[1]>=BD.wins);
  batonTo(playersOf(d),solo?{kind:"over",n}:{kind:"over",n,w:over.w,wins});
- if(solo){if(n<BD.rounds-1)data.n++;else{d.status="b_wait";d.expires=now+BD.answerMs;}}
+ if(solo){if(n<BD.rounds-1)data.n++;else{d.status="queued";d.expires=null;}}
  else if(!decided){data.n++;if(d.status==="live"){data.ready={c:false,b:false};d.expires=now+BD.inviteMs;}}
- if(d.status==="b_wait"){
-  bSave(d);batonChanged(d);
-  notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${nameOf(d.challenger)} a joué sa partie pour le Bâton de feu : à toi de défendre, tu as ${BD.answerMs/36e5} h.`,tag:"baton",url:"/"});
- }else if(decided){if(d.status==="live")batonResolve(d,now);else batonSchedule(d,now);}
+ if(d.status==="queued"){bSave(d);batonChanged(d);batonPromote(now);}
+ else if(decided){if(d.status==="live")batonResolve(d,now);else batonSchedule(d,now);}
  else bSave(d);
  return true;
 }
@@ -1424,7 +1453,7 @@ function batonSchedule(d,now){
  feedLine(cn,"baton",text);pushOthers([],text,"baton");batonChanged(d);
 }
 // The end of a duel: any anti-cheat flag holds it for an admin (judged: applied as it stands); otherwise the staff
-// moves, or the bearer has defended it (and gets her respite).
+// moves, or the bearer has defended it; then the queue moves on.
 function batonResolve(d,now,judged=false){
  if(d.fl.length&&!judged){
   d.status="held";d.resolved=now;d.expires=null;bSave(d);
@@ -1437,6 +1466,7 @@ function batonResolve(d,now,judged=false){
  if(cWins){try{transferBaton(d.bearer,d.challenger,now);}catch(e){console.error(`baton duel ${d.id}: the staff did NOT move`,e);}}
  else{feedLine(bn,"baton",`🛡️ ${bn} a défendu le Bâton de feu face à ${cn}.`);notify(d.challenger,{title:"PolitiGo",body:`🛡️ ${bn} a défendu le Bâton de feu face à toi.`,tag:"baton",url:"/"});}
  batonChanged(d);
+ batonPromote(now);
 }
 function voidBaton(d,now,feed){
  d.status="void";d.resolved=now;d.expires=null;bSave(d);
@@ -1566,7 +1596,7 @@ function batonSpectate(d,now){
 }
 // GET /api/baton/watch: the live round so far (delayed), or a replay once it has started; never a seed before that.
 function batonWatch(now){
- const d=bLoad(bq.latest.get());if(!d)return null;
+ const d=bLoad(duelFor(null,now));if(!d)return null;
  const who={id:d.id,c:nameOf(d.challenger),b:nameOf(d.bearer)};
  if(d.status==="live"){
   // The round the stream is on: the one just over keeps going, BD.spectatorDelay late, until the next one starts.
@@ -1595,6 +1625,7 @@ function batonStep(d,now){
  }
 }
 function batonTick(now){
+ batonPromote(now);
  for(const row of bq.open.all()){try{batonStep(bLoad(row),now);}catch(e){console.error(`baton duel ${row.id}:`,e);}}
  // Cursors of duels no longer open are dropped.
  if(bCursor.size>64){const open=new Set(bq.open.all().map(r=>r.id));for(const m of [bCursor,bSeen])for(const k of m.keys())if(!open.has(Number(k.split(":")[0])))m.delete(k);}
@@ -1614,20 +1645,20 @@ async function batonRoute(req,res){
  if(op!=="play"&&(op!=="cheer"||!limited("batoncheerlog:"+p.id,1,10e3)))logActivity(p,req,"baton:"+op);
  const done=extra=>send(res,200,{ok:true,...extra,baton:batonView(p,Date.now())});
  if(op==="challenge"){
+  const slots=D.slotsOf(b.slots,now);if(slots===null)throw refuse("Créneaux invalides.");
   update(p,S=>R.advance(S,now,SPEED,rand,fxOf(p)));
   const why=batonWhy(p,now);if(why)throw refuse(why);
-  const h=players.get(q.mythicOf.get(MYTHIC).player_id),live=onlineIds().has(h.id);
-  const data={rounds:Array.from({length:BD.rounds},newRound),n:0,ready:{c:false,b:false}};
-  const {lastInsertRowid}=bq.insert.run(p.id,h.id,crypto.randomInt(0,2**32),live?"live":"deferred",live?"invited":"c_play",now,now+(live?BD.inviteMs:BD.soloMs),JSON.stringify(data));
+  const h=players.get(q.mythicOf.get(MYTHIC).player_id);
+  const data={rounds:Array.from({length:BD.rounds},newRound),n:0,ready:{c:false,b:false},...(slots?.length?{slots}:{})};
+  const {lastInsertRowid}=bq.insert.run(p.id,h.id,crypto.randomInt(0,2**32),"deferred","c_play",now,now+BD.soloMs,JSON.stringify(data));
   const d=bLoad(bq.get.get(Number(lastInsertRowid)));
   feedLine(p.name,"baton",`⚔️ ${p.name} défie ${h.name} pour le Bâton de feu.`);
-  if(live){batonTo([h.id],{kind:"invite",id:d.id,c:p.name});notify(h.id,{title:"PolitiGo",body:`⚔️ ${p.name} te défie pour le Bâton de feu !`,tag:"baton",url:"/"});}
   batonChanged(d);
   return done({duel:{id:d.id}});
  }
  if(op==="cheer"){
   if(!BD.cheers.includes(b.e)||(b.side!==0&&b.side!==1))throw new HttpError(400,"Encouragement inconnu.");
-  const d=bq.latest.get(),on=d&&(d.status==="live"||(d.status==="scheduled"&&now>=d.replay_at&&now<d.ends_at));
+  const d=duelFor(p,now),on=d&&(d.status==="live"||(d.status==="scheduled"&&now>=d.replay_at&&now<d.ends_at));
   if(!on)throw refuse("Aucun duel à encourager pour l'instant.");
   broadcast("batonCheer",{e:b.e,side:b.side});
   return done({});

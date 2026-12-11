@@ -4,13 +4,13 @@
 // Player 0 is the challenger, player 1 the bearer. The flame runs along the staff from −1 (it burns the bearer: the
 // challenger takes the round) to +1 (it burns the challenger). The two players never touch each other's notes, so
 // running both recordings through sim() gives the very duel they would have played side by side: that is what makes
-// the deferred duel (one plays now, the other within 48 h against his ghost, then a replay for everyone) fair.
+// the deferred duel (one plays now, the other within 24 h against his ghost, then a replay for everyone) fair.
 export const BD={
  round:45000,lead:1500,perfect:60,good:140,early:320,lanes:2,rounds:3,wins:2,
  push:{p:0.07,g:0.04,miss:0.02,stray:0.03},comboMax:30,comboDiv:60,
  lookahead:3000,countdown:3500,pause:3000,maxPresses:400,
  // who may play, and when (the server's rules; the browser shows them)
- minFlame:200,keepFlame:150,warnFlame:200,respiteMs:3*864e5,weekMs:7*864e5,answerMs:24*36e5,inviteMs:5*6e4,
+ minFlame:200,keepFlame:150,warnFlame:200,answerMs:24*36e5,inviteMs:5*6e4,
  soloMs:20*6e4,playMs:20*6e4,replayHour:21,replayLead:30*6e4,spectatorDelay:3000,
  // live slots: quarter-hour starts, 30 min to 48 h ahead, at most three; the lapse costs a quarter (at least 50)
  perDay:2,slotMax:3,slotStep:15*6e4,slotLead:30*6e4,slotAhead:48*36e5,slotPickLead:15*6e4,slotWait:10*6e4,
