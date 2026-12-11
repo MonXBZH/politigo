@@ -2081,7 +2081,7 @@ function batonEvent(v){
 // The feed's button: the arena, while there is something to watch.
 function syncWatch(){
  const b=$("#bd-watch"),w=watchable(),d=batonDuel();if(!b)return;
- b.hidden=!w;if(w)b.textContent=`🔴 En direct · ${d.c} contre ${d.b} : regarder le duel`;
+ const rp=!w&&batonV?.replays?.length;b.hidden=!w&&!rp;if(w)b.textContent=`🔴 En direct · ${d.c} contre ${d.b} : regarder le duel`;else if(rp)b.textContent="📺 Dernières rediffusions";
 }
 $("#bd-watch").addEventListener("click",e=>openBaton(e.currentTarget));
 // Jouer: the duel under way for its two players (or the arena for the others).

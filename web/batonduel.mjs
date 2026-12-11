@@ -279,7 +279,7 @@ export function createBatonDuel(o){
    case "queued":
     return setCard(key,()=>[tag("⏳ DANS LA FILE"),el("h3","",me===0&&d.queue?`Tu es ${d.queue.pos}ᵉ dans la file`:`${c} attend son tour`),el("p","",`Ta partie est enregistrée. ${b} répond aux défis dans l'ordre : il aura 24 h pour choisir un créneau ou jouer contre ton fantôme quand ce sera ton tour.`),d.queue?el("p","bd-small",`${d.queue.len} défi${d.queue.len>1?"s":""} dans la file de ${b}.`):null,btn("Fermer","",shut)]);
    case "c_play":
-    if(me===0)return setCard(key,()=>[tag("DUEL DU BÂTON"),el("h3","","Joue ta partie maintenant"),el("p","",`Tu joues tes trois manches maintenant ; ${b} répondra ensuite : en direct, à un créneau, ou contre ton fantôme. Le résultat sera révélé à tous lors de la rediffusion.`),
+    if(me===0)return setCard(key,()=>[tag("DUEL DU BÂTON"),el("h3","","Joue ta partie maintenant"),el("p","",`Tu joues tes trois manches maintenant ; ${b} répondra ensuite : en direct, à un créneau, ou contre ton fantôme. Le résultat sera connu dès que le duel sera joué, et chacun pourra le revoir.`),
      rulesList(),exp?el("p","bd-small",`À jouer avant ${o.when(exp)}, sinon le défi est abandonné.`):null,G?.waiting?el("p","bd-small","La partition arrive…"):btn("▶ Jouer mes 3 manches","go",ready)]);
     return setCard(key,()=>[tag("⚔️ DÉFI"),el("h3","",`${c} joue sa partie`),el("p","",`${c} te défie pour le Bâton de feu et joue ses trois manches en ce moment. Tu pourras lui répondre ensuite.`),btn("Fermer","",shut)]);
    case "b_wait":
@@ -287,10 +287,10 @@ export function createBatonDuel(o){
      el("p","",`Tu as ${exp?left(exp-now):"24 h"} pour répondre. Choisis un créneau pour jouer en direct, ou joue quand tu veux contre son fantôme (sa flamme tire de l'autre côté du Bâton, note pour note). Sans réponse, tu perds de la Flamme.`),
      d.waiting>1?el("p","bd-small",`${d.waiting} défis attendent ta réponse.`):null,
      G?.waiting?el("p","bd-small","La partition arrive…"):box("bd-slots",...(d.slots||[]).map(t=>btn(`📅 ${o.when(t)}`,"",()=>pick({slot:t}))),d.cOnline?btn("⚡ En direct maintenant","go",()=>pick({now:true})):null,btn("👻 Contre son fantôme","go",ready))]);
-    return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`À ${b} de répondre`),el("p","",`${b} a ${exp?`jusqu'à ${o.when(exp)}`:"24 h"} pour choisir un créneau ou jouer contre ton fantôme. Tu découvriras le résultat à la rediffusion, comme tout le monde.`),btn("Fermer","",shut)]);
+    return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`À ${b} de répondre`),el("p","",`${b} a ${exp?`jusqu'à ${o.when(exp)}`:"24 h"} pour choisir un créneau ou jouer contre ton fantôme. Le résultat sera connu dès qu'il aura joué : tu pourras revoir le duel.`),btn("Fermer","",shut)]);
    case "b_play":
     if(me===1)return setCard(key,()=>[tag("⚔️ À TOI DE JOUER"),el("h3","",`Contre le fantôme de ${c}`),el("p","bd-small","Une fois lancée, ta partie dure 20 minutes au plus : le temps non joué compte comme des notes manquées."),G?.waiting?el("p","bd-small","La partition arrive…"):btn("▶ Reprendre ma partie","go",ready)]);
-    return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`${b} joue sa partie`),el("p","","Tu découvriras le résultat à la rediffusion, comme tout le monde."),btn("Fermer","",shut)]);
+    return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`${b} joue sa partie`),el("p","","Le résultat sera connu dès qu'il aura joué : tu pourras revoir le duel."),btn("Fermer","",shut)]);
    case "booked":
     return setCard(key,()=>[tag("📅 RENDEZ-VOUS PRIS"),el("h3","",d.slot?`Direct ${o.when(d.slot)}`:"Direct à l'heure convenue"),
      el("p","",`${me?c:b} et toi vous retrouvez en direct. La salle d'attente ouvre 10 minutes avant : un rappel arrive, et sans les deux joueurs le duel passe en différé.`),
@@ -299,8 +299,7 @@ export function createBatonDuel(o){
    case "lapsed":
     return setCard(key,()=>[tag("⌛ DÉFI EXPIRÉ"),el("h3","",me===0?`${b} n'a pas répondu`:"Tu n'as pas répondu à temps"),
      el("p","",me===0?`Le défi est tombé : tu peux en lancer un autre dès que tu le peux. ${b} y perd de la Flamme, le Bâton ne bouge pas.`:`Tu as laissé passer le délai : de la Flamme est perdue, mais le Bâton reste à toi.`),btn("Fermer","",shut)]);
-   case "scheduled":
-    return setCard(key,()=>[tag("📺 REDIFFUSION"),el("h3","",me?"Ta partie est jouée":`${b} a joué !`),el("p","",`Le duel sera rediffusé ${d.replayAt?o.when(d.replayAt):"bientôt"} dans l'arène. Le résultat sera révélé à ce moment-là.`),btn("Fermer","",shut)]);
+   case "scheduled":   // old rows only, resolved at boot: shown as held
    case "held":
     return setCard(key,()=>[tag("⚖️ VÉRIFICATION"),el("h3","","Le duel est entre les mains de l'arbitre"),el("p","","Un contrôle anti-triche a relevé quelque chose : rien ne bouge tant qu'un arbitre n'a pas tranché."),btn("📺 Revoir le duel","",()=>watchReplay(d.id)),btn("Fermer","",shut)]);
    case "void": case "annulled":
@@ -415,7 +414,7 @@ export function createBatonDuel(o){
  function finish(){
   const g=G;g.phase="end";o.refreshMe();
   const [c,b]=names();
-  if(g.kind==="solo")return setCard(`end${g.id}`,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`À ${b} de jouer`),el("p","",`Meilleure série : ${g.best} notes, ${g.perfect} parfaites sur tes trois manches. ${b} répondra ensuite : tu découvriras le résultat à la rediffusion, comme tout le monde.`),btn("Fermer","",shut)]);
+  if(g.kind==="solo")return setCard(`end${g.id}`,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`À ${b} de jouer`),el("p","",`Meilleure série : ${g.best} notes, ${g.perfect} parfaites sur tes trois manches. ${b} répondra ensuite : le résultat sera connu dès qu'il aura joué.`),btn("Fermer","",shut)]);
   const w=g.wins[0]>=BD.wins?0:1;
   if(g.kind==="ghost"){const kept=w===1;return setCard(`end${g.id}`,()=>[tag(`PARTIE ENREGISTRÉE · ${g.wins[1]} – ${g.wins[0]}`),el("h3","",kept?"Tu as tenu bon !":`${c} a été plus fort…`),el("p","","Le duel est joué : tout le monde peut le revoir dans l'arène. Le Bâton ne change de mains qu'après le contrôle de l'arbitre."),btn("📺 Revoir le duel","go",()=>watchReplay(g.id)),btn("Fermer","",shut)]);}
   setCard(`end${g.id}`,()=>resultCard(w,g.me,""));
@@ -432,8 +431,8 @@ export function createBatonDuel(o){
   const seq=++watchSeq,r=await o.api("GET",id!=null?`/api/baton/watch?id=${encodeURIComponent(id)}`:"/api/baton/watch");
   if(seq!==watchSeq||!isOpen())return;
   const d=duel(),w=r.ok?watchData(r.watch!==undefined?r.watch:r,{c:d?.c,b:d?.b}):{kind:null};   // the reply: {watch:{...}|null}
-  if(!w.kind){Wt=null;setCard("nowatch",()=>[tag("📺 ARÈNE"),el("h3","",id!=null?"Rediffusion indisponible":"Rien à regarder pour l'instant"),el("p","",id!=null?"Cette rediffusion est trop ancienne : elle n'est plus gardée.":r.ok?"Le duel reprend dans un instant.":r.error||""),btn("Fermer","",shut)]);return;}
-  const keep=Wt&&Wt.id===w.id?Wt:null;
+  if(!w.kind){Wt=null;setCard("nowatch",()=>[tag("📺 ARÈNE"),el("h3","",id!=null?"Rediffusion indisponible":"Rien à regarder pour l'instant"),el("p","",id!=null?"Cette rediffusion n'est pas disponible.":r.ok?"Le duel reprend dans un instant.":r.error||""),btn("Fermer","",shut)]);return;}
+  const keep=Wt&&Wt.id===w.id?Wt:null;if(!keep)E.feed.replaceChildren();
   Wt={...w,feed:keep?.feed||[],combos:[0,0],seen:keep?.seen||new Set(),final:false,asked:keep?.asked||0,t0:performance.now()};   // a replay starts at the click, on this device's clock
   if(w.kind==="replay"){Wt.v=verdict(w.seed,w.rounds);Wt.tl=timeline(Wt.v);Wt.charts=Wt.v.rounds.map(r=>chart(roundSeed(w.seed,r.n)).notes);}
   E.live.hidden=false;E.live.textContent=w.kind==="live"?"EN DIRECT":"REDIFFUSION";E.live.classList.toggle("replay",w.kind==="replay");
@@ -442,7 +441,7 @@ export function createBatonDuel(o){
  // The replay of a resolved duel, on demand: the watch loads, then plays from the click.
  async function watchReplay(id){
   if(!isOpen()||id==null)return;
-  screen="replay";Wt=null;E.live.hidden=true;root.dataset.mode="watch";syncCheers();setCard("rload",()=>[tag("📺 REDIFFUSION"),el("h3","","Chargement du duel…")]);
+  screen="replay";Wt=null;E.feed.replaceChildren();E.live.hidden=true;root.dataset.mode="watch";syncCheers();setCard("rload",()=>[tag("📺 REDIFFUSION"),el("h3","","Chargement du duel…")]);
   await loadWatch(id);
  }
  // SSE batonLive: the next piece of the live round (already BD.spectatorDelay late); a new round reloads the whole.
