@@ -1277,9 +1277,9 @@ function missionDue(p){
 }
 
 // ===================================================================== THE DUEL DU BÂTON (the staff changes hands)
-// Anyone with a bright Flamme may challenge the bearer: live when she is online and accepts, else deferred (the
-// challenger plays his three rounds now, then queues for the bearer, who has 24 h to answer once he is first in line and plays hers against his ghost, then everyone watches the replay
-// at 21:00 and the staff moves at its end). web/duel.mjs deals the charts and referees; this side only keeps the clock,
+// Anyone with a bright Flamme may challenge the bearer: the challenger plays his three rounds now (solo), then queues
+// for the bearer; once he is first in line she has 24 h to book a live slot, accept live now or play against his ghost.
+// Silence lapses the duel (she loses Flamme, the staff stays); the result is public at once and replays are fetched on demand. web/duel.mjs deals the charts and referees; this side only keeps the clock,
 // takes the presses in small batches (never ahead of time, never rewriting the past) and reveals the chart a few
 // seconds ahead. A round's times are ms from its start; BATON_K speeds the clock on a test server only.
 const BD=D.BD,BATON_OPEN=["invited","live","c_play","queued","b_wait","booked","b_play","scheduled","held"],PLAYING=new Set(["live","c_play","b_play"]);
@@ -1293,6 +1293,8 @@ const bq={
  // What a screen shows: the player's own open duel, else the head, else the last one resolved within 24 h.
  mineOpen:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(BATON_OPEN)}) AND (challenger=? OR (bearer=? AND status IN (${IN(HEAD)}))) ORDER BY id LIMIT 1`),
  head:db.prepare(`SELECT * FROM baton_duels WHERE status IN (${IN(HEAD)}) ORDER BY id LIMIT 1`),
+ // A lapsed duel stays on screen 24 h for its two players alone.
+ lapsedOf:db.prepare("SELECT * FROM baton_duels WHERE status='lapsed' AND resolved>? AND (challenger=? OR bearer=?) ORDER BY id DESC LIMIT 1"),
  recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? AND status NOT IN ('void','lapsed','annulled') ORDER BY id DESC LIMIT 1"),
  replays:db.prepare("SELECT * FROM baton_duels WHERE status IN ('done','held') AND resolved>? ORDER BY resolved DESC,id DESC LIMIT ?"),
  queuedFor:db.prepare("SELECT * FROM baton_duels WHERE status='queued' AND bearer=? ORDER BY id"),
@@ -1373,8 +1375,10 @@ function batonPromote(now){
   return;
  }
 }
+// The duel running live out of its room, whoever is looking.
+const liveDuel=()=>bq.open.all().map(bLoad).find(x=>x.status==="live"&&!x.data.lobby)||null;
 function duelFor(p,now=Date.now()){
- return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||bq.recent.get(now-864e5)||null;
+ return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||(p&&bq.lapsedOf.get(now-864e5,p.id,p.id))||bq.recent.get(now-864e5)||null;
 }
 // The duel as p sees it (p null: every other screen). A resolved duel's result is public at once; the replay is fetched on demand.
 function queueOf(d,role){
@@ -1404,6 +1408,7 @@ function batonView(p,now=Date.now()){
  if(mine){out.flame=Math.floor(p.state.flame?.pts??0);out.warn=out.flame<BD.warnFlame;}
  else if(p&&h)out.can=batonWhy(p,now);
  out.duel=duelPublic(bLoad(duelFor(p,now)),p,now);
+ const lv=liveDuel();out.live=lv?{c:nameOf(lv.challenger),b:nameOf(lv.bearer)}:null;   // a queued player's own duel hides it from duelFor
  out.replays=bq.replays.all(now-BD.replaysDays*864e5,BD.replaysShown).map(r=>({id:r.id,c:nameOf(r.challenger),b:nameOf(r.bearer),resolved:r.resolved,live:r.mode==="live"}));
  return out;
 }
@@ -1526,7 +1531,7 @@ function batonCheck(p,now=Date.now()){
 }
 // Back to the bearer's choice (a room nobody filled, a live declined): her own deadline, at least BD.slotGrace left.
 function backToWait(d,now,why){
- d.status="b_wait";delete d.data.lobby;delete d.data.slot;delete d.data.reminded;d.data.ready={c:false,b:false};d.expires=Math.max(d.data.due??0,now+BD.slotGrace);
+ d.status="b_wait";delete d.data.lobby;delete d.data.slot;delete d.data.reminded;d.data.ready={c:false,b:false};{const due=d.data.due??now;d.expires=Math.max(due,Math.min(now,due)+BD.slotGrace);}   // never more than due + slotGrace: no farming "now" invites past the deadline
  bSave(d);batonChanged(d);notify(d.bearer,{title:"PolitiGo",body:`⚔️ ${why} Choisis un autre créneau ou joue contre son fantôme.`,tag:"baton",url:"/"});
 }
 // The bearer did not answer in time (or missed her slot): the duel lapses, she loses a quarter of her Flamme (at least 50).
@@ -1541,7 +1546,7 @@ function batonLapse(d,now){
   catch(e){b.state=keep;console.error(`baton duel ${d.id}: the penalty failed`,e);}
   finally{batonBusy=false;}
  }
- notify(d.bearer,{title:"PolitiGo",body:`⏳ Duel caduc : −${lost} de Flamme.`,tag:"baton",url:"/"});
+ if(lost)notify(d.bearer,{title:"PolitiGo",body:`⏳ Duel caduc : −${lost} de Flamme.`,tag:"baton",url:"/"});
  notify(d.challenger,{title:"PolitiGo",body:`⏳ ${bn} n'a pas répondu : le duel est caduc, tu peux relancer un défi.`,tag:"baton",url:"/"});
  feedLine(cn,"baton",`⏳ ${bn} n'a pas répondu au défi de ${cn} : duel caduc, le Bâton de feu reste en place.`);
  if(left<BD.keepFlame){
@@ -1579,7 +1584,7 @@ function batonReady(p,d,now){
   if(d.status!=="live")startRound(d,now);
   else{
    data.ready[side]=true;
-   if(data.ready.c&&data.ready.b){if(data.lobby)lobbyStart(d);startRound(d,now);}
+   if(data.ready.c&&data.ready.b){const was=!!data.lobby;if(was)lobbyStart(d);startRound(d,now);if(was){bSave(d);batonChanged(d);}}   // the room became the live duel: tell both
    else if(!data.lobby)d.expires=Math.min(d.expires??Infinity,now+Math.round(60e3/BATON_K));
    if(data.lobby)batonChanged(d);   // the other sees you are here
   }
@@ -1593,7 +1598,7 @@ function batonPlay(p,d,b,now,req){
  if(!Number.isInteger(n)||n<0||n>=BD.rounds)throw new HttpError(400,"Manche inconnue.");
  const r=data.rounds?.[n],key=sideKey(d,n,side);
  // A deferred duel keeps each side to its own part: the challenger never hears how the bearer did before the replay.
- if(!r||d.data.lobby||(d.mode==="deferred"&&(side==="c"?!["c_play","b_wait"].includes(d.status):["invited","c_play","b_wait"].includes(d.status))))throw new HttpError(422,"Cette manche n'est pas en jeu.");
+ if(!r||d.data.lobby||(d.mode==="deferred"&&(side==="c"?!["c_play","queued","b_wait"].includes(d.status):["invited","c_play","queued","b_wait","booked"].includes(d.status))))throw new HttpError(422,"Cette manche n'est pas en jeu.");
  const playing=d.status==="live"||(d.status==="c_play"&&side==="c")||(d.status==="b_play"&&side==="b");
  if(!r.over){
   if(!playing||n!==data.n)throw new HttpError(422,"Cette manche n'est pas en jeu.");
@@ -1715,7 +1720,8 @@ async function batonRoute(req,res){
  }
  if(op==="cheer"){
   if(!BD.cheers.includes(b.e)||(b.side!==0&&b.side!==1))throw new HttpError(400,"Encouragement inconnu.");
-  const d=bLoad(duelFor(p,now)),on=d&&d.status==="live"&&!d.data.lobby;
+  // the live duel, whatever the caller's own one (duelFor would prefer hers)
+  const on=!!liveDuel();
   if(!on)throw refuse("Aucun duel à encourager pour l'instant.");
   broadcast("batonCheer",{e:b.e,side:b.side});
   return done({});

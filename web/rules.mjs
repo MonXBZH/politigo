@@ -305,8 +305,8 @@ export const PONG_RULES={xp:25,ms:20000,intro:0,maxScore:25,suspect:22,minSecond
 // played (from the start, minus the intro, at most the game's length: never the waiting time), at a human pace,
 // and by a hard cap from each game's physics. The debate is refereed by the server instead (debateNew below).
 // Hard caps: Cortège 60 for the route + 5 a tract (a tract every 0.7-1.3 s, 3 in 4 are tracts) + 2 a shot parried
-// (umbrella 1.3 s every 6 s): ~230 for a superhuman run, 241 by the pace cap; Épervier ~55 if every runner of
-// ~8 waves were caught, ~25 for a very good human.
+// (umbrella 1.3 s every 6 s): ~230 for a superhuman run, 241 by the pace cap; Épervier (−1 a trap hit, bonusRate 4): ~55 if every runner of
+// ~8 waves were caught, a very good human stays well under that.
 export const MINI={
  debate:{label:"Débat chrono",camp:null,xp:0,ms:15000,intro:1300,maxScore:30,perSecond:2.5,bonusRate:2.5,bonusCap:50,great:24,suspect:31},
  cortege:{label:"Le Cortège",camp:"left",xp:35,ms:30000,intro:0,maxScore:250,perSecond:8,bonusRate:0.25,bonusCap:35,great:140,suspect:220},

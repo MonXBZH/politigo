@@ -122,11 +122,14 @@ export function watchData(r,names={}){
  return {...base,kind:null};
 }
 
+// « de Alice » reads « d'Alice » (names may start with a vowel or an h).
+export const deName=n=>/^[aeiouyhàâäéèêëîïôöûüœ]/i.test(n)?`d'${n}`:`de ${n}`;
 // What the screen shows for a duel (me.baton.duel): "none", "play" (a player's cards and rounds) or "live" (spectators of
 // a live duel). A replay is never automatic: the player asks for it (watchReplay), whoever he is.
-export function screenOf(d){
+export function screenOf(d,live=false){
  if(!d||typeof d!=="object")return "none";
  if(d.role==="spectator")return d.status==="live"?"live":"none";
+ if(live&&d.status==="queued")return "live";   // waiting in the queue: the live duel of the head is there to watch
  return "play";
 }
 
@@ -140,7 +143,8 @@ export function createBatonDuel(o){
  const box=(cls,...kids)=>{const d=el("div",cls);d.append(...kids.filter(Boolean));return d;};
  const btn=(text,cls,fn)=>{const b=el("button",`btn${cls?` ${cls}`:""}`,text);b.type="button";b.addEventListener("click",fn);return b;};
  const view=()=>o.view()||null,duel=()=>view()?.duel||null;
- const names=()=>{const d=duel();return [d?.c||Wt?.names?.c||"Challenger",d?.b||Wt?.names?.b||"Porteur"];};
+ // A replay or a live watch names its own duel, never the head's that may be shown meanwhile.
+ const names=()=>{const d=duel(),w=(screen==="replay"||screen==="live")&&Wt?.names||null;return [w?.c||d?.c||Wt?.names?.c||"Challenger",w?.b||d?.b||Wt?.names?.b||"Porteur"];};
  // The round under way, kept over a reload (roundLeft): the card then says how long it still runs, the clock too.
  const RKEY="politigo.batonRound";
  const keepRound=v=>{try{localStorage.setItem(RKEY,JSON.stringify(v));}catch{}};
@@ -223,7 +227,7 @@ export function createBatonDuel(o){
  // The view changed (me.baton, an SSE): the right screen, the right card. force: rebuild the card even if unchanged.
  function update(force=false){
   if(!isOpen())return;
-  const d=duel(),s=screen==="replay"?"replay":screenOf(d);   // a replay stays until closed, even if the duel moves on
+  const d=duel(),s=screen==="replay"?"replay":screenOf(d,!!view()?.live);   // a replay stays until closed, even if the duel moves on
   if(!d&&s!=="replay"&&!(G&&G.phase==="end")&&!(Wt&&Wt.final)){screen="none";syncCheers();setCard(`none|${replayKey()}`,()=>[tag("DUEL DU BÂTON"),el("h3","","Aucun duel en cours"),el("p","","Le prochain défi s'affichera ici."),replayList(),btn("Fermer","",shut)]);return;}
   if(s!==screen){screen=s;cardKey="";if(s==="live")loadWatch();}
   root.dataset.mode=screen==="play"?"play":"watch";syncCheers();
@@ -275,9 +279,9 @@ export function createBatonDuel(o){
      lobby&&d.slot?el("p","bd-small",`Rendez-vous de ${o.when(d.slot)}.`):null,
      rulesList(),lobby&&exp?el("p","bd-small",`La salle ferme ${o.when(exp)} : sans les deux joueurs, le duel passe en différé.`):null,
      lobby&&rd?.[me?"c":"b"]?el("p","bd-small",`${other} t'attend.`):null,
-     G?.waiting?el("p","bd-small",`En attente de ${other}… La manche démarre dès que vous êtes prêts tous les deux.`):mine?el("p","bd-small",`Tu es prêt : on attend ${other}…`):btn("🔥 Je suis prêt","go",ready)]);}
+     G?.waiting?el("p","bd-small",`En attente ${deName(other)}… La manche démarre dès que vous êtes prêts tous les deux.`):mine?el("p","bd-small",`Tu es prêt : on attend ${other}…`):btn("🔥 Je suis prêt","go",ready)]);}
    case "queued":
-    return setCard(key,()=>[tag("⏳ DANS LA FILE"),el("h3","",me===0&&d.queue?`Tu es ${d.queue.pos}ᵉ dans la file`:`${c} attend son tour`),el("p","",`Ta partie est enregistrée. ${b} répond aux défis dans l'ordre : il aura 24 h pour choisir un créneau ou jouer contre ton fantôme quand ce sera ton tour.`),d.queue?el("p","bd-small",`${d.queue.len} défi${d.queue.len>1?"s":""} dans la file de ${b}.`):null,btn("Fermer","",shut)]);
+    return setCard(key,()=>[tag("⏳ DANS LA FILE"),el("h3","",me===0&&d.queue?`Tu es ${d.queue.pos}ᵉ dans la file`:`${c} attend son tour`),el("p","",`Ta partie est enregistrée. Les défis sont traités dans l'ordre : à ton tour, ${b} aura 24 h pour répondre (créneau en direct ou fantôme).`),d.queue?el("p","bd-small",`${d.queue.len} défi${d.queue.len>1?"s":""} dans la file ${deName(b)}.`):null,btn("Fermer","",shut)]);
    case "c_play":
     if(me===0)return setCard(key,()=>[tag("DUEL DU BÂTON"),el("h3","","Joue ta partie maintenant"),el("p","",`Tu joues tes trois manches maintenant ; ${b} répondra ensuite : en direct, à un créneau, ou contre ton fantôme. Le résultat sera connu dès que le duel sera joué, et chacun pourra le revoir.`),
      rulesList(),exp?el("p","bd-small",`À jouer avant ${o.when(exp)}, sinon le défi est abandonné.`):null,G?.waiting?el("p","bd-small","La partition arrive…"):btn("▶ Jouer mes 3 manches","go",ready)]);
@@ -289,7 +293,7 @@ export function createBatonDuel(o){
      G?.waiting?el("p","bd-small","La partition arrive…"):box("bd-slots",...(d.slots||[]).map(t=>btn(`📅 ${o.when(t)}`,"",()=>pick({slot:t}))),d.cOnline?btn("⚡ En direct maintenant","go",()=>pick({now:true})):null,btn("👻 Contre son fantôme","go",ready))]);
     return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`À ${b} de répondre`),el("p","",`${b} a ${exp?`jusqu'à ${o.when(exp)}`:"24 h"} pour choisir un créneau ou jouer contre ton fantôme. Le résultat sera connu dès qu'il aura joué : tu pourras revoir le duel.`),btn("Fermer","",shut)]);
    case "b_play":
-    if(me===1)return setCard(key,()=>[tag("⚔️ À TOI DE JOUER"),el("h3","",`Contre le fantôme de ${c}`),el("p","bd-small","Une fois lancée, ta partie dure 20 minutes au plus : le temps non joué compte comme des notes manquées."),G?.waiting?el("p","bd-small","La partition arrive…"):btn("▶ Reprendre ma partie","go",ready)]);
+    if(me===1)return setCard(key,()=>[tag("⚔️ À TOI DE JOUER"),el("h3","",`Contre le fantôme ${deName(c)}`),el("p","bd-small","Une fois lancée, ta partie dure 20 minutes au plus : le temps non joué compte comme des notes manquées."),G?.waiting?el("p","bd-small","La partition arrive…"):btn("▶ Reprendre ma partie","go",ready)]);
     return setCard(key,()=>[tag("PARTIE ENREGISTRÉE"),el("h3","",`${b} joue sa partie`),el("p","","Le résultat sera connu dès qu'il aura joué : tu pourras revoir le duel."),btn("Fermer","",shut)]);
    case "booked":
     return setCard(key,()=>[tag("📅 RENDEZ-VOUS PRIS"),el("h3","",d.slot?`Direct ${o.when(d.slot)}`:"Direct à l'heure convenue"),
@@ -298,7 +302,7 @@ export function createBatonDuel(o){
      box("bd-slots",me===1?(G?.waiting?el("p","bd-small","La partition arrive…"):btn("👻 Contre son fantôme","go",ready)):null,btn("Fermer","",shut))]);
    case "lapsed":
     return setCard(key,()=>[tag("⌛ DÉFI EXPIRÉ"),el("h3","",me===0?`${b} n'a pas répondu`:"Tu n'as pas répondu à temps"),
-     el("p","",me===0?`Le défi est tombé : tu peux en lancer un autre dès que tu le peux. ${b} y perd de la Flamme, le Bâton ne bouge pas.`:`Tu as laissé passer le délai : de la Flamme est perdue, mais le Bâton reste à toi.`),btn("Fermer","",shut)]);
+     el("p","",me===0?`Le défi est tombé : tu peux relancer un défi dès maintenant. ${b} y perd de la Flamme, le Bâton ne bouge pas.`:`Tu as laissé passer le délai : de la Flamme est perdue, mais le Bâton reste à toi.`),btn("Fermer","",shut)]);
    case "scheduled":   // old rows only, resolved at boot: shown as held
    case "held":
     return setCard(key,()=>[tag("⚖️ VÉRIFICATION"),el("h3","","Le duel est entre les mains de l'arbitre"),el("p","","Un contrôle anti-triche a relevé quelque chose : rien ne bouge tant qu'un arbitre n'a pas tranché."),btn("📺 Revoir le duel","",()=>watchReplay(d.id)),btn("Fermer","",shut)]);
@@ -491,7 +495,7 @@ export function createBatonDuel(o){
    if(g.phase==="end"||g.phase==="break")winner=g.phase==="end"&&g.kind!=="solo"?(g.wins[0]>=BD.wins?0:1):null;
    combos[g.me]=g.phase==="play"?g.combo:0;
    if(count!=null)setCard(`count${g.n}|${countWord(count)}`,()=>[tag(g.kind==="solo"?`MANCHE ${g.n+1} / ${BD.rounds}`:`MANCHE ${g.n+1} · ${g.wins[1]} – ${g.wins[0]}`),el("div",count>800?"bd-big":"bd-go",countWord(count)),
-    el("p","",{live:"La même partition pour vous deux.",solo:"Personne ne te voit jouer : ta partie sera rediffusée.",ghost:`Le fantôme de ${names()[0]} tire de l'autre côté.`}[g.kind])]);
+    el("p","",{live:"La même partition pour vous deux.",solo:"Personne ne te voit jouer : ta partie sera rediffusée.",ghost:`Le fantôme ${deName(names()[0])} tire de l'autre côté.`}[g.kind])]);
    else if(g.phase==="play"&&cardKey)setCard("",null);   // no card over a round in play (joined late, after a reload: no countdown was shown)
   }else if((screen==="live"||screen==="replay")&&Wt){
    const w=watchFrame(now);f=w.f;round=w.round;rt=w.rt;wins=w.wins;combos=w.combos;winner=w.winner;

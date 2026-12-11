@@ -90,6 +90,7 @@ test("watchData: a live round or a replay read leniently, never more than its sh
 
 test("screenOf: players get their screen, spectators the arena only when live; a replay is never automatic",()=>{
  assert.equal(B.screenOf(null,0),"none");
+ assert.equal(B.screenOf({role:"challenger",status:"queued"},true),"live");assert.equal(B.screenOf({role:"challenger",status:"queued"},false),"play");assert.equal(B.screenOf({role:"challenger",status:"c_play"},true),"play");
  assert.equal(B.screenOf({role:"challenger",status:"c_play"},0),"play");
  assert.equal(B.screenOf({role:"spectator",status:"c_play"},0),"none");
  assert.equal(B.screenOf({role:"spectator",status:"live"},0),"live");
@@ -123,4 +124,8 @@ test("slotChoices: quarter-hours from 30 min to 48 h",()=>{
 test("batonduel.mjs: no text of the old 48 h / 21 h / respite model is left",()=>{
  const s=readFileSync(new URL("../web/batonduel.mjs",import.meta.url),"utf8");
  for(const w of ["48 h","21 h","répit","7 jours","trois jours","Le Bâton part à"])assert.ok(!s.includes(w),w);
+});
+
+test("deName: the elision before a vowel or an h",()=>{
+ assert.equal(B.deName("Alice"),"d'Alice");assert.equal(B.deName("Hugo"),"d'Hugo");assert.equal(B.deName("Émile"),"d'Émile");assert.equal(B.deName("Bob"),"de Bob");
 });

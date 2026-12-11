@@ -11,7 +11,7 @@ import * as W from "./wardrobe.mjs";
 import * as E from "./events.mjs";
 import {outfitLook,drawObject,dressColors} from "./looks.mjs";
 import {createLegend,volcanoRoom} from "./legend.mjs";
-import {createBatonDuel,screenOf,feedParts,slotChoices} from "./batonduel.mjs";
+import {createBatonDuel,screenOf,deName,feedParts,slotChoices} from "./batonduel.mjs";
 import {noelMoment,noelYear,voeuxText,adventCells,adventGiftText,adventOutfitProgress,etProgress,
  cheersPhase,cheersClock,cheersNamesLine,cheersAnnounce,frontLine,newYearYear,newYearScreen,CHEERS_MS,CHEERS_REPLAY_MS,nyFrameDue} from "./noelui.mjs";
 import {endSummary,frontBar,challengeText,sentText,challengeLists,dareView,sendsOnDeath} from "./snowui.mjs";
@@ -93,6 +93,7 @@ function applyMe(m,{replay=false}={}){
  if("urnHint" in m)urnHint=m.urnHint===true;
  if("baton" in m)batonV=m.baton&&typeof m.baton==="object"?m.baton:null;      // the server's word (it alone knows whether the staff is in the urn)
  S=m.state;syncReal=Date.now();syncV=S.vclock;
+ if("baton" in m)syncWatch();   // the rediffusions entry shows at load, not only on the next baton event
  if(first){journalShown=replay?Math.min(readSeen()||S.jn,S.jn):S.jn;journalRendered=-1;}
  playJournal(first&&replay);
  refresh();
@@ -1992,7 +1993,8 @@ function renderPlayer(body,set){
   const d=batonDuel(),w=watchable(),row=document.createElement("div");row.className="btn-row";
   let why="";
   if(d&&(d.role!=="spectator"||w))row.append(smallButton(d.role==="spectator"?"🔴 Regarder le duel en direct":"⚔️ Ouvrir le duel du Bâton","go",()=>openBaton()));
-  else if(holder&&!mine){why=d?"Un duel pour le Bâton est déjà en cours.":typeof batonV.can==="string"?batonV.can:"";row.append(smallButton("⚔️ Défier pour le Bâton","go",e=>{e.currentTarget.hidden=true;body.append(slotForm(row));$("#sheet-body .slot-form select")?.focus();},!!why));}
+  // The queue is open to all: only the server's word (batonV.can) disables the challenge, never the duel others are playing.
+  if(holder&&!mine){why=typeof batonV.can==="string"?batonV.can:"";row.append(smallButton("⚔️ Défier pour le Bâton","go",e=>{e.currentTarget.hidden=true;body.append(slotForm(row));$("#sheet-body .slot-form select")?.focus();},!!why));}
   if(batonV?.replays?.length&&!(d&&d.role!=="spectator"))row.append(smallButton("📺 Revoir un duel","",()=>openBaton()));
   if(row.childElementCount)body.append(row);
   if(why)body.append(fine(why));
@@ -2029,7 +2031,7 @@ function batonTodo(){
 }
 const batonSig=()=>{const v=batonV,d=batonDuel();return v?`${v.holder?.name||""}|${v.can??""}|${v.warn?1:0}|${d?`${d.id}${d.status}${d.role}`:""}`:"";};
 // Whether the arena has a live duel to show (replays are asked for, from the list).
-const watchable=()=>screenOf(batonDuel())==="live"?"live":"";
+const watchable=()=>screenOf(batonDuel(),!!batonV?.live)==="live"?"live":"";
 let batonTimer=0;
 // The full view comes with /api/me: reloaded (once for a burst of events) when the duel moves.
 function batonReload(){clearTimeout(batonTimer);batonTimer=setTimeout(async()=>{if(!S)return;const r=await api("GET","/api/me");if(r.ok&&S){applyMe(r);setBaton(r.baton??batonV);}},300);}
@@ -2049,9 +2051,9 @@ function slotForm(row){
  const rows=[];
  for(let i=1;i<=3;i++){
   const mk=(label,cls)=>{const s=document.createElement("select"),l=document.createElement("label");l.className=cls;l.append(label+" ",s);return [l,s];};
-  const [ld,sd]=mk(`Créneau ${i} : jour`,"slot-day"),[lh,sh]=mk("heure","slot-hour");
+  const [ld,sd]=mk(`Créneau ${i} : jour`,"slot-day"),[lh,sh]=mk(`Créneau ${i} : heure`,"slot-hour");
   sd.append(new Option("— aucun —",""));for(const d of days)sd.append(new Option(d.label,d.k));
-  const fill=()=>{sh.replaceChildren();sh.disabled=!sd.value;for(const t of all)if(key(t)===sd.value)sh.append(new Option(new Date(t).toLocaleTimeString("fr-FR",{timeZone:tz,hour:"2-digit",minute:"2-digit"}),String(t)));};
+  const fill=()=>{sh.replaceChildren();sh.disabled=!sd.value;for(const t of all)if(key(t)===sd.value)sh.append(new Option(new Date(t).toLocaleTimeString("fr-FR",{timeZone:tz,hour:"2-digit",minute:"2-digit"}),String(t)));if(sh.options.length)sh.value=([...sh.options].find(o=>o.text>="18:00")||sh.options[0]).value;};   // evening first
   sd.addEventListener("change",fill);fill();
   const r=document.createElement("div");r.className="slot-row";r.append(ld,lh);f.append(r);rows.push([sd,sh]);
  }
@@ -2080,7 +2082,7 @@ function batonEvent(v){
 }
 // The feed's button: the arena, while there is something to watch.
 function syncWatch(){
- const b=$("#bd-watch"),w=watchable(),d=batonDuel();if(!b)return;
+ const b=$("#bd-watch"),w=watchable(),d=batonV?.live||batonDuel();if(!b)return;
  const rp=!w&&batonV?.replays?.length;b.hidden=!w&&!rp;if(w)b.textContent=`🔴 En direct · ${d.c} contre ${d.b} : regarder le duel`;else if(rp)b.textContent="📺 Dernières rediffusions";
 }
 $("#bd-watch").addEventListener("click",e=>openBaton(e.currentTarget));
@@ -2088,12 +2090,12 @@ $("#bd-watch").addEventListener("click",e=>openBaton(e.currentTarget));
 function renderBatonBlock(body){
  const d=batonDuel();if(!d)return;
  const now=serverNow(),w=watchable(),exp=Number(d.expires)||0,mins=ms=>leftLabel(Math.max(0,ms));
- const sub={invited:d.role==="challenger"?`${d.b} te propose un direct maintenant.`:`En attente de la réponse de ${d.c}.`,
+ const sub={invited:d.role==="challenger"?`${d.b} te propose un direct maintenant.`:`En attente de la réponse ${deName(d.c)}.`,
   live:d.lobby?"Salle d'attente du direct.":"En direct : la partie se joue maintenant.",queued:d.role==="challenger"&&d.queue?`Tu es ${d.queue.pos}ᵉ dans la file.`:"Dans la file.",booked:`Direct ${d.slot?when(d.slot):"convenu"}.`,lapsed:"Défi expiré.",
   c_play:d.role==="challenger"?`Joue ta partie maintenant${exp?` (encore ${mins(exp-now)})`:""}.`:`${d.c} joue sa partie.`,
   b_wait:d.role==="bearer"?`${d.c} a joué sa partie : à toi${exp?`, avant ${when(exp)}`:""}.`:`À ${d.b} de jouer${exp?`, avant ${when(exp)}`:""}.`,
   b_play:d.role==="bearer"?"Ta partie est commencée : finis-la.":`${d.b} joue sa partie.`,
-  scheduled:`Rediffusion ${d.replayAt?when(d.replayAt):"bientôt"}.`,held:"Vérification par l'arbitre en cours.",done:"Duel terminé.",forfeit:"Duel terminé (sans réponse).",void:"Duel annulé.",annulled:"Duel annulé."}[d.status]||"";
+  held:"Vérification par l'arbitre en cours.",done:"Duel terminé.",forfeit:"Duel terminé (sans réponse).",void:"Duel annulé.",annulled:"Duel annulé."}[d.status]||"";
  body.append(blockTitle("Duel du Bâton"),list(itemButton(`${d.c} contre ${d.b}`,w?`En direct dans l'arène. ${sub}`:sub,batonTodo()?"À toi":w?"Regarder":"Ouvrir",false,()=>openBaton())));
 }
 

@@ -146,11 +146,20 @@ test("a booked slot: both ready, a live duel on a fresh seed",async()=>{
  assert.equal((await bat(c,{op:"pick",id,slot:s1})).status,422,"only the bearer chooses");
  const ok=await bat(A,{op:"pick",id,slot:s1});assert.equal(ok.status,200,JSON.stringify(ok.json));
  assert.equal(statusOf(c),"booked");assert.equal((await me(c)).baton.duel.slot,s1);
+ // the bearer may not download the challenger's solo before playing it (booked, like queued)
+ assert.equal((await bat(A,{op:"play",id,n:0,up:0,presses:[],from:0})).status,422,"the bearer's play in a booked duel");
  await down(()=>patch(id,x=>{x.data.slot=Date.now()+2000;}));
  assert.ok(await until(()=>statusOf(c)==="live",8000),"the room opens at the slot");
  assert.equal(rowOf(id).data.lobby,"slot");assert.deepEqual((await me(c)).baton.duel.ready,{c:false,b:false});
+ // A cheer reaches the live duel even from a player whose own duel is queued behind it
+ const cheerer=(async()=>{
+  assert.ok(await until(()=>rowOf(id).status==="live"&&!rowOf(id).data.lobby,8000),"the live duel runs");
+  const q=await bat(C4,{op:"challenge"});assert.equal(q.status,200,JSON.stringify(q.json));
+  assert.equal(statusOf(C4),"c_play");   // her own open duel: duelFor(C4) would not be the live one
+  return bat(C4,{op:"cheer",e:"fire",side:0});
+ })();
  const [rc,rb]=await Promise.all([playRound(c,id,0,{seed:11}),playRound(A,id,0,{seed:21})]);
- assert.ok(rc.over&&rb.over);
+ assert.ok(rc.over&&rb.over);assert.equal((await cheerer).status,200,"cheer with an own open duel");
  const row=rowOf(id);assert.equal(row.mode,"live");assert.notEqual(row.seed,soloSeed);assert.equal(row.data.lobby,undefined);
 });
 
@@ -167,6 +176,18 @@ test("absent at the slot: the bearer alone, the challenger alone, nobody",async(
  assert.ok(await until(()=>statusOf(X[2])==="lapsed",8000),"the challenger alone: lapsed");assert.ok(rowOf(x.id).resolved);
  x=await room(X[3],{c:false,b:false});
  assert.ok(await until(()=>statusOf(X[3])==="b_wait",8000),"nobody: back to her choice");assert.ok(rowOf(x.id).expires>=x.slot+BD.slotGrace);
+});
+
+test("a deadline already past is never pushed beyond due + slotGrace by a declined live invite",async()=>{
+ await clear();
+ const c=X[5],{id}=await toWait(c);
+ await down(()=>patch(id,x=>{x.data.due=Date.now()-36e5;x.expires=Date.now()+36e5;}));
+ const s=stream(c);try{
+  assert.ok(await until(()=>s.events.length>0),"stream open");
+  assert.equal((await bat(A,{op:"pick",id,now:true})).status,200);
+  assert.equal((await bat(c,{op:"answer",id,live:false})).status,200);
+  const row=rowOf(id);assert.equal(row.status,"b_wait");assert.ok(row.expires<=row.data.due+BD.slotGrace,`expires ${row.expires} due ${row.data.due}`);
+ }finally{s.close();}
 });
 
 test("live now: the challenger accepts or declines",async()=>{
@@ -222,6 +243,10 @@ test("a lapsed duel: -25 % at least 50, the staff stays",async()=>{
  assert.ok(await until(()=>statusOf(c)==="lapsed",8000),"lapsed");
  const row=rowOf(id);assert.equal(row.winner,null);assert.ok(row.resolved);
  assert.ok(Math.abs(flameOf(A.name)-300)<5,`Flamme ${flameOf(A.name)}`);assert.equal(holder(),idOf(A.name));
+ // The lapsed card is the two players' alone
+ assert.deepEqual([(await me(c)).baton.duel?.status,(await me(c)).baton.duel?.role],["lapsed","challenger"]);
+ assert.deepEqual([(await me(A)).baton.duel?.status,(await me(A)).baton.duel?.role],["lapsed","bearer"]);
+ assert.equal((await me(Q)).baton.duel,null,"a spectator sees nothing of it");
  const r=await bat(c,{op:"challenge"});assert.equal(r.status,200,"the same day, a new challenge: "+JSON.stringify(r.json));
  // a low Flamme loses the 50 floor, not the quarter
  await clear();await down(()=>edit(A.name,S=>{S.flame.pts=210;}));
