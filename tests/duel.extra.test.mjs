@@ -149,8 +149,8 @@ test("sweep boundaries: a turn just inside the limit survives, one past it ends;
 
 test("three challenges a day counts today's only: yesterday's do not block, today's do",async()=>{
  const p=await player("Compteur");const t=[];for(let i=1;i<=5;i++)t.push(await player("Compté "+i));
- const pid=idOf("Compteur"),ins=DB.prepare("INSERT INTO duels(game,challenger,defender,seed,status,created,resolved,sday,rday) VALUES('debate',?,?,1,'void',1,1,?,?)");
- const seeded=[0,1,2].map(i=>Number(ins.run(pid,idOf(t[i].name),yesterday(),yesterday()).lastInsertRowid));
+ const pid=idOf("Compteur"),ins=DB.prepare("INSERT INTO duels(game,challenger,defender,seed,status,created,resolved,sday,rday) VALUES('debate',?,?,1,'void',?,?,?,?)");   // recent: the sweep's purge of old closed duels must not take them
+ const seeded=[0,1,2].map(i=>Number(ins.run(pid,idOf(t[i].name),Date.now(),Date.now(),yesterday(),yesterday()).lastInsertRowid));
  assert.equal((await p.call("GET","/api/duels")).json.sent,0);
  assert.equal((await duel(p,{op:"challenge",name:t[3].name})).status,200,"yesterday's three do not count");
  assert.equal((await p.call("GET","/api/duels")).json.sent,1);

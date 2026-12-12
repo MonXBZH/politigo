@@ -12,7 +12,7 @@ import {boot,stop,player,until,sleep} from "./server-helpers.mjs";
 import {BD,rng} from "../web/duel.mjs";
 
 // Run in three processes (batonqueue2/3.server.test.mjs set BQ_PART) so the CI job stays under its timeout: each part resets the duels itself.
-const PART=process.env.BQ_PART??"1",PORT={1:3808,2:3809,3:3807}[PART],K=5;
+const PART=process.env.BQ_PART??"1",PORT={1:3808,2:3809,3:3807}[PART],K=20;
 const T=p=>(name,fn)=>{if(PART===p)test(name,fn);};
 let dir,LOG,proc,db;
 const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_BATON_SPEED:String(K)});
@@ -36,7 +36,7 @@ async function playRound(c,id,n,{acc=.9,sd=45,seed=1}={}){
  let start=null;
  for(let i=0;start==null;i++){
   const r=await bat(c,{op:"ready",id});assert.equal(r.status,200,`${c.name} ready: ${JSON.stringify(r.json)}`);
-  start=r.json.round.start;if(start==null)await sleep(250);assert.ok(i<60,"the round starts");
+  start=r.json.round.start;if(start==null)await sleep(100);assert.ok(i<60,"the round starts");
  }
  const r0=rng(seed),g=()=>Math.sqrt(-2*Math.log(r0()||1e-9))*Math.cos(2*Math.PI*r0());
  let plan=[],up=0,first=true;
@@ -49,7 +49,7 @@ async function playRound(c,id,n,{acc=.9,sd=45,seed=1}={}){
   for(const [t,l] of r.json.notes){const tp=Math.round(t+g()*sd);if(r0()<acc&&tp>u)plan.push([tp,l]);}
   plan.sort((a,b)=>a[0]-b[0]);first=false;
   if(r.json.over)return r.json;
-  await sleep(150);
+  await sleep(Math.round(2000/K));   // server: 12 plays a second at most; 2000 game-ms stays under BD.lookahead
  }
 }
 async function solo(c,id){for(let n=0;n<BD.rounds;n++)await playRound(c,id,n,{seed:30+n});}
@@ -116,7 +116,7 @@ T("1")("the queue: FIFO, the bearer's two a day, a challenger who no longer qual
  assert.equal(last.role,"challenger");assert.deepEqual(last.queue,{pos:1,len:1});
  // C2 done: C3 waits, two heads today
  await down(()=>db.prepare("UPDATE baton_duels SET status='void',resolved=? WHERE id=?").run(Date.now(),i2));
- await sleep(1500);assert.equal(statusOf(C3),"queued");
+ await sleep(800);assert.equal(statusOf(C3),"queued");
  // C4 queues too; midnight passes for both heads; C3 no longer qualifies, C4 goes up
  const i4=await id(C4);await solo(C4,i4);assert.equal(statusOf(C4),"queued");
  await down(()=>{
@@ -324,7 +324,7 @@ T("3")("a duel voided earlier in the same tick is not stepped back to life (the 
   expire(id);
  });
  assert.ok(await until(()=>holder()===null,8000),"the staff went to the urn");
- await sleep(2000);
+ await sleep(800);
  assert.equal(rowOf(yid).status,"void");assert.equal(rowOf(id).status,"lapsed");
 });
 
@@ -345,7 +345,7 @@ T("3")("a bearer who came to the room still has a fresh window when the challeng
  const c=X[2],{id}=await toWait(c);
  await down(()=>{patch(id,x=>{x.data.due=Date.now()-3*36e5;x.data.lobby="slot";x.data.slot=Date.now()-11*60e3;x.data.ready={c:false,b:true};x.expires=Date.now()-1000;});db.prepare("UPDATE baton_duels SET status='live' WHERE id=?").run(id);});
  assert.ok(await until(()=>statusOf(c)==="b_wait",8000),"back to her choice");
- await sleep(1500);
+ await sleep(800);
  const row=rowOf(id);assert.equal(row.status,"b_wait");assert.ok(row.expires>Date.now()+BD.slotGrace/2,`expires in ${row.expires-Date.now()}`);
 });
 
@@ -379,7 +379,7 @@ T("3")("an anti-cheat flag holds a duel only when the flagged side won",async()=
   assert.ok(await until(()=>!["b_play"].includes(rowOf(id).status),8000),"resolved");
   return rowOf(id).status;
  };
- assert.equal(await end(X[0],"b"),"done","a flagged loser: resolved as it stands");assert.equal(holder(),idOf(X[0].name));
+ assert.equal(await end(X[0],"b"),"done","a flagged loser: resolved as it stands");assert.ok(await until(()=>holder()===idOf(X[0].name),3000),"the staff moves");
  assert.equal(await end(X[1],"c"),"held","a flagged winner: held");assert.equal(holder(),idOf(A.name));
 });
 

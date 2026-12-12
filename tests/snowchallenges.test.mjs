@@ -151,7 +151,7 @@ async function fight(c,{challenge,taps}={}){
  assert.equal(e.status,200,JSON.stringify(e.json));
  return {game:g,score:play(schedule(g.seed,c.camp),t).score,end:e};
 }
-const PORT=3945,WINDOW=6000;let proc,DIR,SOCK;
+const PORT=3952,WINDOW=6000;let proc,DIR,SOCK;
 function adm(obj,sock=SOCK){
  return new Promise((ok,ko)=>{
   const c=createConnection(sock);let text="";
@@ -330,7 +330,7 @@ it("a challenge is played once: a second start is refused, a refused game finish
 });
 
 it("challenges open at the duels' level, for both players",async()=>{
- const port=3946,dir=mkdtempSync(join(tmpdir(),"pgch-lvl-"));
+ const port=3953,dir=mkdtempSync(join(tmpdir(),"pgch-lvl-"));
  const p=await boot(port,dir,{POLITIGO_EVENT:"noel",POLITIGO_DUEL_MIN_LEVEL:"2",POLITIGO_SNOW_CHALLENGE_MS:"60000"});
  try{
   const A=await player(port,"Niveau Alpha","left"),B=await player(port,"Niveau Bravo","right"),C=await player(port,"Niveau Charlie","left");
@@ -356,9 +356,9 @@ async function longServer(port,extra={}){
 const post=(c,body)=>c.call("POST","/api/snow/challenge",body);
 
 it("playing a received challenge keeps the fight one may still dare others from; a challenge's own game cannot be re-dealt",async()=>{
- const S=await longServer(3947);
+ const S=await longServer(3954);
  try{
-  const A=await player(3947,"Garde Alpha","left"),X=await player(3947,"Garde Xavier","right"),Y=await player(3947,"Garde Yankee","left");
+  const A=await player(3954,"Garde Alpha","left"),X=await player(3954,"Garde Xavier","right"),Y=await player(3954,"Garde Yankee","left");
   const fa=await fight(A);assert.ok(fa.score>0);
   const fx=await fight(X);
   const id=(await post(X,{to:"Garde Alpha",gameId:fx.game.id})).json.challenge.id;
@@ -374,9 +374,9 @@ it("playing a received challenge keeps the fight one may still dare others from;
 });
 
 it("a bot-flagged reply counts 0 but its real replayed score is kept for the console",async()=>{
- const S=await longServer(3948);
+ const S=await longServer(3955);
  try{
-  const C=await player(3948,"Brut Charlie","left"),D=await player(3948,"Brut Delta","left"),E=await player(3948,"Brut Echo","left"),F=await player(3948,"Brut Foxtrot","left");
+  const C=await player(3955,"Brut Charlie","left"),D=await player(3955,"Brut Delta","left"),E=await player(3955,"Brut Echo","left"),F=await player(3955,"Brut Foxtrot","left");
   const fc=await fight(C);
   const id=(await post(C,{to:"Brut Delta",gameId:fc.game.id})).json.challenge.id;
   const s=await D.call("POST","/api/action",{type:"snowStart",challenge:id});
@@ -398,16 +398,16 @@ it("a bot-flagged reply counts 0 but its real replayed score is kept for the con
   assert.ok(open);
   // an older database gets the column, once (additive migration)
   const db=S.db();db.exec("ALTER TABLE snow_challenges DROP COLUMN d_raw");db.close();
-  await stop(S.p);S.p=await boot(3948,S.dir,{POLITIGO_EVENT:"noel",POLITIGO_ADMIN_SOCKET:S.sock,POLITIGO_SNOW_CHALLENGE_MS:"120000"});
+  await stop(S.p);S.p=await boot(3955,S.dir,{POLITIGO_EVENT:"noel",POLITIGO_ADMIN_SOCKET:S.sock,POLITIGO_SNOW_CHALLENGE_MS:"120000"});
   const again=(await adm({cmd:"snow-challenges"},S.sock)).items.find(x=>x.id===id);
   assert.equal(again.dScore,0);assert.equal(again.rawScore,null,"an old row has no raw score");
  }finally{await stop(S.p);}
 });
 
 it("24 h expiry: a challenge past its time can no longer be played, is not offered, then is closed by the clock",async()=>{
- const S=await longServer(3950);
+ const S=await longServer(3956);
  try{
-  const A=await player(3950,"Delai Alpha","left"),B=await player(3950,"Delai Bravo","right");
+  const A=await player(3956,"Delai Alpha","left"),B=await player(3956,"Delai Bravo","right");
   const f=await fight(A);
   const id=(await post(A,{to:"Delai Bravo",gameId:f.game.id})).json.challenge.id;
   const row=()=>{const db=S.db();try{return db.prepare("SELECT created,expires,status FROM snow_challenges WHERE id=?").get(id);}finally{db.close();}};

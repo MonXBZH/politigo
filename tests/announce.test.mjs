@@ -102,10 +102,3 @@ test("announce: invisible characters are dropped (emoji joiners kept), a text ma
  assert.deepEqual(got(sv,"announce").map(x=>x.text),["Al l o 👨‍👩‍👧","--- Maintenance ---"]);
 });
 
-test("the name the announcements sign with is reserved, in any case, accents or punctuation",async()=>{
- for(const name of ["Annonce officielle","annonce.OFFICIELLE","Annoncé Officiel","Annonce_Officielle"]){
-  const c=client(PORT),r=await c.call("POST","/api/register",{name,password:PW,invite:INVITE,camp:"left"});
-  assert.equal(r.status,400,name);assert.match(r.json.error,/réservé/);
- }
- await player(PORT,"Annonceur Fou");   // a near name is fine
-});

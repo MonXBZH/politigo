@@ -164,10 +164,12 @@ test("the admin sees the win, the owner alone puts it back",async()=>{
 });
 
 test("a bearer who deletes their account frees the staff",async()=>{
- await sleep(10500);   // the action limit of the last round
- const list=hs.filter(c=>c!==winner);
- const res=await drawUntilWin(list);
- const w=res.find(x=>x.r.json?.mythic);assert.ok(w,"won again");
+ const list=hs.filter(c=>c!==winner),w={c:list[0]};
+ // Seeded rather than drawn (the draws are tested above; it would cost the 10 s action limit again): a second bearer.
+ await stop(proc);
+ edit(w.c.name,S=>{S.wardrobe.own.push("baton");});
+ db.prepare("INSERT INTO mythics(item,player_id,t,deaths,warned) VALUES('baton',?,?,0,0)").run(idOf(w.c.name),Date.now());
+ proc=await boot(PORT,dir,env());
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM mythics").get().n,1);
  assert.equal((await w.c.call("DELETE","/api/account",{password:PW})).status,200);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM mythics").get().n,0,"back in the urn");

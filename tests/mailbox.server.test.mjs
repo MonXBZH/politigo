@@ -12,7 +12,7 @@ const PORT=3860;
 let dir,proc,c;
 const state=async()=>(await c.call("GET","/api/me")).json.state;
 // 600×: ten game minutes a second, so a slot of 45 min every 4 to 5 s (the server's clock reads early afternoon).
-before(async()=>{dir=mkdtempSync(join(tmpdir(),"pgmail-"));proc=await boot(PORT,dir,{POLITIGO_SPEED:"600"});c=await player(PORT,"Facteur","left");});
+before(async()=>{dir=mkdtempSync(join(tmpdir(),"pgmail-"));proc=await boot(PORT,dir,{POLITIGO_SPEED:"1200"});c=await player(PORT,"Facteur","left");});
 after(async()=>{await stop(proc);});
 
 test("the calendar fills the box up to 3 without an answer; answering shows the next; the cap holds",async()=>{
