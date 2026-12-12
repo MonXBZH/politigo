@@ -129,3 +129,18 @@ test("batonduel.mjs: no text of the old 48 h / 21 h / respite model is left",()=
 test("deName: the elision before a vowel or an h",()=>{
  assert.equal(B.deName("Alice"),"d'Alice");assert.equal(B.deName("Hugo"),"d'Hugo");assert.equal(B.deName("Émile"),"d'Émile");assert.equal(B.deName("Bob"),"de Bob");
 });
+
+test("endHolds: a solo's end card gives way once the server moved on; a played duel's result stays",()=>{
+ const solo={id:3,phase:"end",kind:"solo",endStatus:"c_play"};
+ assert.equal(B.endHolds(solo,{id:3,status:"c_play"}),true);
+ for(const s of ["queued","b_wait","invited","booked","live","done"])assert.equal(B.endHolds(solo,{id:3,status:s}),false,s);
+ assert.equal(B.endHolds({id:3,phase:"end",kind:"ghost",endStatus:"b_play"},{id:3,status:"done"}),true);
+ assert.equal(B.endHolds(solo,{id:4,status:"c_play"}),false);
+ assert.equal(B.endHolds({...solo,phase:"play"},{id:3,status:"c_play"}),false);
+ assert.equal(B.endHolds(null,{id:3}),false);
+});
+
+test("screenOf: a spectator has nothing to watch in the waiting room",()=>{
+ assert.equal(B.screenOf({role:"spectator",status:"live",lobby:"now"}),"none");
+ assert.equal(B.screenOf({role:"spectator",status:"live"}),"live");
+});

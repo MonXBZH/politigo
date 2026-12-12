@@ -2050,7 +2050,7 @@ function slotForm(row){
  const h=document.createElement("p");h.className="fine";h.textContent="Proposer un direct ? Choisis jusqu'à 3 créneaux : le porteur en prendra un, ou jouera contre ton fantôme. Aucun créneau, c'est le fantôme seul.";f.append(h);
  const rows=[];
  for(let i=1;i<=3;i++){
-  const mk=(label,cls)=>{const s=document.createElement("select"),l=document.createElement("label");l.className=cls;l.append(label+" ",s);return [l,s];};
+  const mk=(label,cls)=>{const s=document.createElement("select"),l=document.createElement("label");l.className=cls;s.id=s.name=`slot-${cls}-${i}`;l.append(label+" ",s);return [l,s];};
   const [ld,sd]=mk(`Créneau ${i} : jour`,"slot-day"),[lh,sh]=mk(`Créneau ${i} : heure`,"slot-hour");
   sd.append(new Option("— aucun —",""));for(const d of days)sd.append(new Option(d.label,d.k));
   const fill=()=>{sh.replaceChildren();sh.disabled=!sd.value;for(const t of all)if(key(t)===sd.value)sh.append(new Option(new Date(t).toLocaleTimeString("fr-FR",{timeZone:tz,hour:"2-digit",minute:"2-digit"}),String(t)));if(sh.options.length)sh.value=([...sh.options].find(o=>o.text>="18:00")||sh.options[0]).value;};   // evening first
@@ -2072,7 +2072,7 @@ function batonEvent(v){
  if(pub){const same=pub.duel&&d&&pub.duel.id===d.id;setBaton({...pub,can:"can" in pub?pub.can:batonV?.can,duel:pub.duel?{...pub.duel,role:pub.duel.role||(same?d.role:"spectator")}:null});}
  if(v.kind==="round"||v.kind==="over"){bd.onEvent(v);return;}
  // The challenger's part is in: the bearer's turn (the server also sends a push).
- if(batonTodo()==="answer"&&was!=="answer"&&!bd.isOpen()){const x=batonDuel();banner("⚔️ À toi de défendre le Bâton",`${x.c} a joué sa partie : tu as jusqu'à ${when(x.expires)} pour choisir un créneau ou jouer contre son fantôme.`,{label:"Jouer",fn:()=>openBaton()},()=>batonDuel()?.id!==x.id||batonDuel()?.status!=="b_wait");}
+ if(batonTodo()==="answer"&&was!=="answer"&&!bd.isOpen()){const x=batonDuel();banner("⚔️ À toi de défendre le Bâton",`${x.c} a joué sa partie : tu as jusqu'à ${when(x.expires)} pour choisir un créneau ou jouer contre son fantôme.`,{label:"Répondre",fn:()=>openBaton()},()=>batonDuel()?.id!==x.id||batonDuel()?.status!=="b_wait");}
  if(v.kind==="invite"){
   const d2=batonDuel(),who=typeof v.b==="string"?v.b.slice(0,40):d2?.id===v.id?d2.b:"Le porteur",text=`${who} te propose un duel en direct pour le Bâton de feu, tout de suite. Accepte, ou il choisira un autre moment.`;
   banner("⚡ Direct proposé pour le Bâton",text,{label:"Répondre",fn:()=>openBaton()},()=>batonDuel()?.id===v.id&&batonDuel()?.status!=="invited");notifyHidden(text,`baton-${v.id}`);

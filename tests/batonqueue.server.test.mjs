@@ -380,3 +380,20 @@ test("an anti-cheat flag holds a duel only when the flagged side won",async()=>{
  assert.equal(await end(X[0],"b"),"done","a flagged loser: resolved as it stands");assert.equal(holder(),idOf(X[0].name));
  assert.equal(await end(X[1],"c"),"held","a flagged winner: held");assert.equal(holder(),idOf(A.name));
 });
+
+test("a slot the challenger offered can be picked even past the bearer's 24 h",async()=>{
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const c=X[0],{id}=await toWait(c),far=base()+30*36e5;
+ await down(()=>patch(id,x=>{x.data.slots=[far];x.expires=Date.now()+36e5;}));
+ assert.deepEqual((await me(A)).baton.duel.slots,[far]);
+ assert.equal((await bat(A,{op:"pick",id,slot:far})).status,200);assert.equal(statusOf(c),"booked");
+});
+
+test("a challenger still sees the end of his own duel when the next one is already at the head",async()=>{
+ await clear();await down(()=>{edit(A.name,S=>{S.flame.pts=400;});giveStaff(A.name);});
+ const first=X[2],{id}=await toWait(first),r=await bat(X[3],{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));
+ await solo(X[3],r.json.duel.id);assert.equal(statusOf(X[3]),"queued");
+ await down(()=>db.prepare("UPDATE baton_duels SET status='done',winner=?,resolved=? WHERE id=?").run(idOf(A.name),Date.now(),id));
+ assert.ok(await until(()=>statusOf(X[3])==="b_wait",8000),"the next one is at the head");
+ const v=(await me(first)).baton.duel;assert.equal(v.id,id);assert.equal(v.status,"done");assert.equal(v.result.winner,"b");
+});

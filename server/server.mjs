@@ -1297,6 +1297,7 @@ const bq={
  // A lapsed duel stays on screen 24 h for its two players alone.
  lapsedOf:db.prepare("SELECT * FROM baton_duels WHERE status='lapsed' AND resolved>? AND (challenger=? OR bearer=?) ORDER BY id DESC LIMIT 1"),
  recent:db.prepare("SELECT * FROM baton_duels WHERE resolved>? AND status NOT IN ('void','lapsed','annulled') ORDER BY id DESC LIMIT 1"),
+ endedOf:db.prepare("SELECT * FROM baton_duels WHERE resolved>? AND challenger=? AND status IN ('done','held','forfeit') ORDER BY id DESC LIMIT 1"),
  replays:db.prepare("SELECT * FROM baton_duels WHERE status IN ('done','held') AND resolved>? ORDER BY resolved DESC,id DESC LIMIT ?"),
  queuedFor:db.prepare("SELECT * FROM baton_duels WHERE status='queued' AND bearer=? ORDER BY id"),
  headsOf:db.prepare("SELECT json_extract(data,'$.headAt') AS t FROM baton_duels WHERE bearer=? AND json_extract(data,'$.headAt')>?"),
@@ -1383,7 +1384,8 @@ function batonPromote(now){
 // The duel running live out of its room, whoever is looking.
 const liveDuel=()=>bLoad(bq.live.get())||null;
 function duelFor(p,now=Date.now()){
- return (p&&bq.mineOpen.get(p.id,p.id))||bq.head.get()||(p&&bq.lapsedOf.get(now-864e5,p.id,p.id))||bq.recent.get(now-864e5)||null;
+ // The challenger sees the end of his own duel for an hour, even when the next one is already at the head.
+ return (p&&bq.mineOpen.get(p.id,p.id))||(p&&bq.endedOf.get(now-36e5,p.id))||bq.head.get()||(p&&bq.lapsedOf.get(now-864e5,p.id,p.id))||bq.recent.get(now-864e5)||null;
 }
 // The duel as p sees it (p null: every other screen). A resolved duel's result is public at once; the replay is fetched on demand.
 function queueOf(d,role){
@@ -1404,7 +1406,7 @@ function duelPublic(d,p,now){
   ...(role==="challenger"||role==="bearer"?{roundStart:cur?.start!=null&&!cur.over?cur.start:null}:{}),
   ...queueOf(d,role),
   // The bearer's choice (slots still bookable, is the challenger here) then the booked slot and the waiting room.
-  ...(role==="bearer"&&d.status==="b_wait"?{slots:(d.data.slots||[]).filter(t=>t>=now+BD.slotPickLead&&t<=d.expires),cOnline:onlineIds().has(d.challenger)}:{}),
+  ...(role==="bearer"&&d.status==="b_wait"?{slots:(d.data.slots||[]).filter(t=>t>=now+BD.slotPickLead),cOnline:onlineIds().has(d.challenger)}:{}),
   ...(d.data.slot!=null?{slot:d.data.slot}:{}),...(d.data.lobby?{lobby:d.data.lobby,ready:d.data.ready}:{})};
 }
 function batonView(p,now=Date.now()){
@@ -1703,6 +1705,12 @@ function batonTick(now){
  if(bCursor.size>64){const open=new Set(bq.open.all().map(r=>r.id));for(const m of [bCursor,bSeen])for(const k of m.keys())if(!open.has(Number(k.split(":")[0])))m.delete(k);}
 }
 setInterval(()=>{try{batonTick(Date.now());}catch(e){console.error("baton tick:",e);}},BATON_TICK).unref();
+// Cheers are counted and sent once a second, one event per kind and side: the fan-out does not grow with the accounts.
+const cheerNow=new Map();let cheerTimer=null;
+function cheerAdd(e,side){
+ const k=`${e}|${side}`;cheerNow.set(k,(cheerNow.get(k)||0)+1);
+ cheerTimer??=setTimeout(()=>{cheerTimer=null;for(const [k,n] of cheerNow){const [e,side]=k.split("|");broadcast("batonCheer",{e,side:Number(side),n});}cheerNow.clear();},1000).unref();
+}
 // POST /api/baton {op,...}: challenge, answer, ready, play, cheer. Every reply carries the player's view.
 async function batonRoute(req,res){
  const p=auth(req);
@@ -1733,7 +1741,7 @@ async function batonRoute(req,res){
   // the live duel, whatever the caller's own one (duelFor would prefer hers)
   const on=!!liveDuel();
   if(!on)throw refuse("Aucun duel à encourager pour l'instant.");
-  broadcast("batonCheer",{e:b.e,side:b.side});
+  cheerAdd(b.e,b.side);
   return done({});
  }
  if(!["pick","answer","ready","play"].includes(op))throw new HttpError(400,"Opération inconnue.");
@@ -1755,7 +1763,7 @@ async function batonRoute(req,res){
    notify(d.challenger,{title:"PolitiGo",body:`⚔️ ${p.name} propose le duel pour le Bâton de feu en direct, maintenant.`,tag:"baton",url:"/"});
   }else{
    const t=b.slot;
-   if(!d.data.slots?.includes(t)||t<now+BD.slotPickLead||t>d.expires)throw refuse("Ce créneau n'est plus possible.");
+   if(!d.data.slots?.includes(t)||t<now+BD.slotPickLead)throw refuse("Ce créneau n'est plus possible.");
    d.status="booked";d.data.slot=t;d.expires=t;bSave(d);batonChanged(d);
    notify(d.challenger,{title:"PolitiGo",body:`⚔️ ${p.name} a choisi un créneau pour le duel du Bâton de feu : ${new Date(t).toLocaleString("fr-FR",{timeZone:R.timeZone(),weekday:"long",hour:"2-digit",minute:"2-digit"})}.`,tag:"baton",url:"/"});
   }
@@ -2249,10 +2257,12 @@ async function route(req,res){
   const ip=clientIp(req);const b=await readJson(req);
   const name=cleanName(b.name).slice(0,40),key=nameKey(name);   // bounded: the name is part of rate-limit keys
   // Per address, per address+name, and a looser per-name cap against guessing from many addresses:
-  // a stranger can no longer lock a friend out with ten wrong passwords.
-  if(limited("login:"+ip,10,900e3)||limited("login-ipname:"+ip+"|"+key,5,900e3)||limited("login-name:"+key,50,900e3))
+  // a stranger can no longer lock a friend out with ten wrong passwords. The per-name cap spares the network the
+  // account last used (a stranger rotating addresses cannot lock its owner out; he still cannot guess from other networks).
+  const row=q.playerByKey.get(key),home=sameNet(players.get(row?.id)?.netFp,netFp(ip));
+  if(limited("login:"+ip,10,900e3)||limited("login-ipname:"+ip+"|"+key,5,900e3)||(!home&&limited("login-name:"+key,50,900e3)))
    throw new HttpError(429,"Trop de tentatives, réessaie dans un quart d'heure.");
-  const row=q.playerByKey.get(key),pw=typeof b.password==="string"?b.password.slice(0,200):"";
+  const pw=typeof b.password==="string"?b.password.slice(0,200):"";
   const okPw=await checkPassword(pw,row?row.pass:DUMMY_HASH,{ip,prio:!!row});   // same cost whether the name exists or not
   // A password reset that landed during the hashing pause wins: the old password no longer opens a session.
   const p=row&&players.get(row.id);
