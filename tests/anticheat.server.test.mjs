@@ -287,7 +287,7 @@ test("chores purge closed duels past 30 days, old audits and tombstones; open du
  B.db.prepare("INSERT INTO mini_scores(player_id,t,game,score,secs,errors,flags) VALUES(?,?,'pong',1,3,NULL,'[]')").run(x,Date.now()-15*864e5);
  B.db.prepare("INSERT INTO tombstones(name_key,created,deleted) VALUES('vieux',1,?)").run(Date.now()-8*864e5);
  await stop(B.proc);B.proc=await boot(B.port,B.dir,{POLITIGO_ADMIN_SOCKET:B.sock,POLITIGO_DEBATE_MS:undefined});   // chores run at the first sweep
- assert.ok(await until(()=>!B.db.prepare("SELECT 1 FROM duels WHERE id=?").get(gone)));
+ assert.ok(await until(()=>!B.db.prepare("SELECT 1 FROM duels WHERE id=?").get(gone)&&B.db.prepare("SELECT COUNT(*) n FROM mini_scores WHERE t<?").get(Date.now()-14*864e5).n===0&&B.db.prepare("SELECT COUNT(*) n FROM tombstones WHERE name_key='vieux'").get().n===0),"chores ran");
  assert.ok(B.db.prepare("SELECT 1 FROM duels WHERE id=?").get(kept),"an open duel stays");
  assert.equal(B.db.prepare("SELECT COUNT(*) n FROM mini_scores WHERE t<?").get(Date.now()-14*864e5).n,0);
  assert.equal(B.db.prepare("SELECT COUNT(*) n FROM tombstones WHERE name_key='vieux'").get().n,0);

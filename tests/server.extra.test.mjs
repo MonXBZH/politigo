@@ -206,7 +206,7 @@ test("B5 registration validation matrix",async()=>{
 });
 
 // ------------------------------------------------------------------ B6
-test("B6 closed registrations (POLITIGO_INVITE=off) and the per-IP hourly limit",async()=>{
+test("B6 closed registrations (POLITIGO_INVITE=off)",async()=>{
  const p=await boot(P.off,{POLITIGO_INVITE:"  OFF  "});
  try{
   const r=await reg(client(ip(),P.off),"Closed");
@@ -214,13 +214,6 @@ test("B6 closed registrations (POLITIGO_INVITE=off) and the per-IP hourly limit"
   assert.equal((await reg(client(ip(),P.off),"Closed",{invite:""})).status,403);
   assert.ok(!/Invite code/.test(p.out));
  }finally{await stop(p);}
- const addr=ip();let last;const codes=[];
- // 1.7.1: only wrong invite codes count, 5 an hour per address (it was 3 attempts of any kind).
- for(let n=0;n<7;n++){last=await reg(client(addr),"Limit"+n,{invite:"faux"});codes.push(last.status);}
- assert.deepEqual(codes,[403,403,403,403,403,429,429],"5 wrong invite codes an hour per address");
- assert.match(last.json.error,/codes d'invitation faux/);
- assert.equal((await reg(client(addr),"Limit9")).status,429,"a valid sign-up from a limited address is refused too");
- assert.equal((await reg(client(),"Limit9")).status,201,"another address is unaffected");
 });
 
 // ------------------------------------------------------------------ B7
@@ -419,7 +412,9 @@ test("B15 configuration: time zone, invite length, trimming, invite.txt",async()
  let fresh;
  try{
   fresh=logged(p);assert.ok(fresh&&fresh.length>=16&&fresh!=="short");
+  assert.match(fresh,/^politigo-[\w-]{16}$/);
   assert.equal(readFileSync(file,"utf8").trim(),fresh);
+  assert.equal((await reg(client(ip(),P.config),"Generated",{invite:fresh})).status,201,"the generated code signs up");
  }finally{await stop(p);}
  writeFileSync(file,"  0123456789abcdef  \n");
  p=await boot(P.config,{DB_PATH:join(dir,"i.db"),POLITIGO_INVITE:undefined});

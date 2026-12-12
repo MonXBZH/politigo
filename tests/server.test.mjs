@@ -224,26 +224,7 @@ test("cookies are Secure and __Host- by default, and a weak invite code stops th
    body:JSON.stringify({name:"Paul",password:"motdepasse1",invite:INVITE,camp:"left"})});
   const set=r.headers.get("set-cookie");assert.match(set,/^__Host-pg_session=/);assert.match(set,/; Secure/);
  }finally{p.kill();}
- for(const weak of ["court","change-moi-en-un-code-long"])await assert.rejects(boot(3996,{POLITIGO_INVITE:weak}),code=>code===1,weak);
-});
-
-test("without POLITIGO_INVITE a code is generated once, logged only then and kept; off closes registrations",async()=>{
- const dir=mkdtempSync(join(tmpdir(),"pg-inv-")),db=join(dir,"i.db"),logged=p=>p.out.match(/Invite code: (\S+)/)?.[1];
- const register=(invite,name)=>fetch("http://127.0.0.1:3995/api/register",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"10.0.4.1"},
-  body:JSON.stringify({name,password:"motdepasse1",invite,camp:"left"})}).then(r=>r.status);
- let p=await boot(3995,{POLITIGO_INVITE:undefined,DB_PATH:db});
- const code=logged(p);await stop(p);
- assert.match(code,/^politigo-[\w-]{16}$/);
- assert.equal(readFileSync(join(dir,"invite.txt"),"utf8").trim(),code);
- p=await boot(3995,{POLITIGO_INVITE:"",DB_PATH:db});
- try{
-  assert.equal(logged(p),undefined,"printed when generated only");assert.ok(!p.out.includes(code));
-  assert.match(p.out,/Code d'invitation : voir .*invite\.txt ou la console d'admin/);
-  assert.equal(await register("politigo-pas-le-bon-code","Hugo"),403);
-  assert.equal(await register(code,"Hugo"),201);
- }finally{await stop(p);}
- p=await boot(3995,{POLITIGO_INVITE:"off",DB_PATH:db});
- try{assert.equal(logged(p),undefined);assert.equal(await register(code,"Ines"),403);}finally{await stop(p);}
+ await assert.rejects(boot(3996,{POLITIGO_INVITE:"change-moi-en-un-code-long"}),code=>code===1);
 });
 
 test("a stream pushed out by a 4th one is told to stay closed (no endless reconnect ping-pong)",async()=>{

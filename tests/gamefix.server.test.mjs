@@ -170,8 +170,8 @@ test("F5: the lookalikes of « Annonce officielle » are refused, ordinary names
  let k=0;
  const reg=async name=>{const r=await fetch(`http://127.0.0.1:${PORT}/api/register`,{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":`10.67.0.${++k}`},
   body:JSON.stringify({name,password:PW,invite:INVITE,camp:"left"})});return {status:r.status,json:await r.json()};};
- for(const name of ["Annonce 0fficielle","Annonce OfficieIIe","Annonce Øfficielle","Ann0nce 0ff1ciel1e","Annonce   officielle","Annoncé Offîcielle","annonce.0FFICIELLE"]){
+ for(const name of ["Annonce 0fficielle","Annonce OfficieIIe","Annonce Øfficielle","Ann0nce 0ff1ciel1e","Annonce   officielle","Annoncé Offîcielle","annonce.0FFICIELLE","Annonce officielle","Annonce_Officielle","Annoncé Officiel","4nnonce Offici3l","Annonces Officielles","Officiel annonce","Annoŋce 0fficielle"]){
   const r=await reg(name);assert.equal(r.status,400,`${name}: ${JSON.stringify(r.json)}`);assert.match(r.json.error,/réservé/,name);
  }
- for(const name of ["Officier Lili","Annonceur","Lionel 01"])assert.equal((await reg(name)).status,201,name);
+ for(const name of ["Officier Lili","Annonceur","Lionel 01","Annonceur officieux"])assert.equal((await reg(name)).status,201,name);
 });

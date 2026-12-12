@@ -347,7 +347,7 @@ it("with the season off, no toast at all: no newYear, no banner, no push",async 
 });
 
 it("a Front an earlier year left open (server down through January) is closed at the next tick, once",async t=>{
- const dir=mkdtempSync(join(tmpdir(),"pgsf-s-")),port=3972,env={POLITIGO_EVENT:"noel"};
+ const dir=mkdtempSync(join(tmpdir(),"pgsf-s-")),port=3964,env={POLITIGO_EVENT:"noel"};
  let p=await boot(port,dir,env);t.after(()=>stop(p));
  const l=await player(port,"Vieux Front","left");const b0=(await me(l)).state.wardrobe.bulletins;
  await stop(p);
@@ -368,7 +368,7 @@ it("a Front an earlier year left open (server down through January) is closed at
 });
 
 it("the closing logs the number of players really credited, and the feed line groups its numbers by thousands like the client",async t=>{
- const dir=mkdtempSync(join(tmpdir(),"pgsf-x-")),port=3971,env={POLITIGO_EVENT:"noel"};
+ const dir=mkdtempSync(join(tmpdir(),"pgsf-x-")),port=3969,env={POLITIGO_EVENT:"noel"};
  let p=await boot(port,dir,env);
  const a=await player(port,"Crédité Un","left");await player(port,"Crédité Deux","left");await player(port,"Suspendu Neige","left");
  const b0=(await me(a)).state.wardrobe.bulletins;

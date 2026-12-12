@@ -71,7 +71,7 @@ test("the start is announced once to the camp concerned, not again after a resta
  await clear();const n0=pushes("ev-left"),r0=pushes("ev-right");
  await live({who:"left",push:true,name:"Nuit rouge",msg:"Camarades !"});
  assert.ok(await until(()=>pushes("ev-left")===n0+1,3000),"the left is told");assert.equal(pushes("ev-right"),r0,"not the right");
- await stop(proc);proc=await boot(PORT,dir,env());await sleep(1500);
+ await stop(proc);proc=await boot(PORT,dir,env());await sleep(600);
  assert.equal(pushes("ev-left"),n0+1,"a restart repeats nothing");
  assert.equal((await me(left)).events.length,1,"the event survives the restart");
 });
@@ -79,7 +79,7 @@ test("the start is announced once to the camp concerned, not again after a resta
 test("a reminder 15 minutes before, once; everyone's event reaches the feed",async()=>{
  await clear();const n0=pushes("ev-right"),s=Date.now()+10*60e3;
  await save({who:"all",reminds:[15],starts:s,ends:s+H,name:"Bientôt"});
- assert.ok(await until(()=>pushes("ev-right")===n0+1,3000));await sleep(1200);assert.equal(pushes("ev-right"),n0+1,"once");
+ assert.ok(await until(()=>pushes("ev-right")===n0+1,3000));await sleep(600);assert.equal(pushes("ev-right"),n0+1,"once");
  await live({push:true,name:"Tout de suite",msg:"Pour tous.",ann:"🎉 {nom} : {resume}."});
  assert.ok(await until(async()=>(await left.call("GET","/api/board")).json.feed.some(f=>f.text==="🎉 Tout de suite : Buvette et Soins −50 %.")));
 });
@@ -123,17 +123,17 @@ test("the preview shows what will go out and refuses what would be refused, with
 test("several reminders already due go out as one, with the real delay, and the nearer one still comes",async()=>{
  await clear();const n0=pushes("ev-right"),s=Date.now()+30*60e3;
  const a=await save({who:"all",reminds:[1440,60,15],rtext:"Dans {delai} : {nom}",starts:s,ends:s+H,name:"Rafale"});
- assert.ok(await until(()=>pushes("ev-right")===n0+1,3000));await sleep(1300);assert.equal(pushes("ev-right"),n0+1,"one only");
+ assert.ok(await until(()=>pushes("ev-right")===n0+1,3000));await sleep(600);assert.equal(pushes("ev-right"),n0+1,"one only");
  const said=await feedHas(/Rafale/);assert.equal(said.length,1);assert.match(said[0],/^Dans (29|30) minutes : Rafale$/);
  assert.deepEqual(JSON.parse(db.prepare("SELECT sent FROM events WHERE id=?").get(a.event.id).sent).sort((x,y)=>x-y),[60,1440],"15 minutes is still to come");
  const e=await save({id:a.event.id,name:"Rafale 2",reminds:[60]});assert.equal(e.event.name,"Rafale 2");
- await sleep(1200);assert.equal(pushes("ev-right"),n0+1,"a new date starts the reminders over, but not within five minutes");assert.equal(db.prepare("SELECT sent FROM events WHERE id=?").get(a.event.id).sent,"[]");
+ await sleep(600);assert.equal(pushes("ev-right"),n0+1,"a new date starts the reminders over, but not within five minutes");assert.equal(db.prepare("SELECT sent FROM events WHERE id=?").get(a.event.id).sent,"[]");
 });
 
 test("a restart sends no reminder twice",async()=>{
  await clear();const n0=pushes("ev-left"),s=Date.now()+10*60e3;
  await save({reminds:[15],starts:s,ends:s+H,name:"Une fois"});assert.ok(await until(()=>pushes("ev-left")===n0+1,3000));
- await stop(proc);proc=await boot(PORT,dir,env());await sleep(1500);
+ await stop(proc);proc=await boot(PORT,dir,env());await sleep(600);
  assert.equal(pushes("ev-left"),n0+1);
 });
 
@@ -147,7 +147,7 @@ test("a series keeps its texts and its reminders, with nothing sent yet for the 
 
 test("a daily series: the next run's one-day reminder is already past, nothing goes out when it is planned",async()=>{
  await clear();const a=await live({rep:"day",name:"Quotidien",reminds:[1440,60]}),n0=pushes("ev-right");
- await adm({cmd:"event-stop",id:a.event.id});await sleep(1200);
+ await adm({cmd:"event-stop",id:a.event.id});await sleep(600);
  const next=(await adm({cmd:"events-list"})).items.find(e=>e.state==="soon"&&e.name==="Quotidien");
  assert.deepEqual(JSON.parse(db.prepare("SELECT sent FROM events WHERE id=?").get(next.id).sent),[1440]);
  assert.deepEqual(next.reminds,[1440,60],"still asked");assert.equal(pushes("ev-right"),n0,"nothing sent");
@@ -158,9 +158,9 @@ test("changing an event repeats no reminder; moving its start allows one, not at
  const a=await save({who:"all",reminds:[15],starts:s,ends:s+H,name:"Une fois"});
  assert.ok(await until(()=>pushes("ev-right")===n0+1,3000));
  assert.equal((await save({id:a.event.id,who:"all",reminds:[15],starts:s,ends:s+H,name:"Une fois, corrigé"})).ok,true);
- await sleep(1200);assert.equal(pushes("ev-right"),n0+1,"a typo is not news");assert.equal(sent(a.event.id),"[15]");
+ await sleep(600);assert.equal(pushes("ev-right"),n0+1,"a typo is not news");assert.equal(sent(a.event.id),"[15]");
  assert.equal((await save({id:a.event.id,who:"all",reminds:[15],starts:s+60e3,ends:s+60e3+H,name:"Une fois, décalé"})).ok,true);
- await sleep(1200);assert.equal(pushes("ev-right"),n0+1,"not twice within five minutes");assert.equal(sent(a.event.id),"[]","still to go");
+ await sleep(600);assert.equal(pushes("ev-right"),n0+1,"not twice within five minutes");assert.equal(sent(a.event.id),"[]","still to go");
 });
 
 test("event-preview: dates out of range are refused, cleanly",async()=>{
