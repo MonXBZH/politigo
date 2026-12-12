@@ -88,20 +88,59 @@ test("watchData: a live round or a replay read leniently, never more than its sh
  assert.equal(B.watchData(null).kind,null);assert.equal(B.watchData({id:1}).kind,null);
 });
 
-test("screenOf: players get their screen, spectators the arena only when live or replaying",()=>{
+test("screenOf: players get their screen, spectators the arena only when live; a replay is never automatic",()=>{
  assert.equal(B.screenOf(null,0),"none");
+ assert.equal(B.screenOf({role:"challenger",status:"queued"},true),"live");assert.equal(B.screenOf({role:"challenger",status:"queued"},false),"play");assert.equal(B.screenOf({role:"challenger",status:"c_play"},true),"play");
  assert.equal(B.screenOf({role:"challenger",status:"c_play"},0),"play");
  assert.equal(B.screenOf({role:"spectator",status:"c_play"},0),"none");
  assert.equal(B.screenOf({role:"spectator",status:"live"},0),"live");
  assert.equal(B.screenOf({role:"bearer",status:"live"},0),"play");
- assert.equal(B.screenOf({role:"bearer",status:"scheduled",replayAt:1000},999),"play");
- assert.equal(B.screenOf({role:"bearer",status:"scheduled",replayAt:1000},1000),"replay");
- assert.equal(B.screenOf({role:"spectator",status:"done",replayAt:1000},5000),"replay");
- assert.equal(B.screenOf({role:"spectator",status:"done"},5000),"none");      // a live duel over: nothing to replay
+ for(const role of ["bearer","spectator"])for(const status of ["done","held","scheduled"])assert.notEqual(B.screenOf({role,status,replayAt:1000},5000),"replay");
+ assert.equal(B.screenOf({role:"spectator",status:"done"},5000),"none");
+});
+
+test("banner: the cloth and its emblem hang left of the pole, which stays at x",()=>{
+ const r=[];B.banner((x,y,w,h,c)=>r.push({x,y,w,h,c}),50,10,0,1);
+ const pole=r.filter(q=>q.c==="#3a2416");assert.equal(pole.length,1);assert.equal(pole[0].x,50);
+ const rest=r.filter(q=>q!==pole[0]);assert.ok(rest.length>12);
+ for(const q of rest){assert.ok(q.x>=38&&q.x+q.w<=50,`x ${q.x}+${q.w}`);}
 });
 
 test("cheers: the six of duel.mjs, each drawn (an emoji or the game's own svg)",()=>{
  assert.deepEqual(Object.keys(B.CHEERS),BD.cheers);
  for(const e of BD.cheers)assert.ok(B.CHEERS[e]||B.cheerSrc(e).endsWith(`/${e}.svg`));
  assert.deepEqual(Object.keys(B.JUDGE).sort(),["e","g","m","p","x"]);
+});
+
+import {readFileSync} from "node:fs";
+test("slotChoices: quarter-hours from 30 min to 48 h",()=>{
+ const now=Date.UTC(2026,11,11,10,7,31),l=B.slotChoices(now);
+ assert.ok(l[0]>=now+BD.slotLead&&l[0]<now+BD.slotLead+BD.slotStep&&l[0]%BD.slotStep===0);
+ assert.ok(l.at(-1)<=now+BD.slotAhead&&l.at(-1)>now+BD.slotAhead-BD.slotStep);
+ assert.ok(l.every((v,i)=>!i||v-l[i-1]===BD.slotStep));
+ assert.ok(l.length===190||l.length===191,String(l.length));
+ assert.deepEqual(B.slotChoices(NaN),[]);
+});
+test("batonduel.mjs: no text of the old 48 h / 21 h / respite model is left",()=>{
+ const s=readFileSync(new URL("../web/batonduel.mjs",import.meta.url),"utf8");
+ for(const w of ["48 h","21 h","répit","7 jours","trois jours","Le Bâton part à"])assert.ok(!s.includes(w),w);
+});
+
+test("deName: the elision before a vowel or an h",()=>{
+ assert.equal(B.deName("Alice"),"d'Alice");assert.equal(B.deName("Hugo"),"d'Hugo");assert.equal(B.deName("Émile"),"d'Émile");assert.equal(B.deName("Bob"),"de Bob");
+});
+
+test("endHolds: a solo's end card gives way once the server moved on; a played duel's result stays",()=>{
+ const solo={id:3,phase:"end",kind:"solo",endStatus:"c_play"};
+ assert.equal(B.endHolds(solo,{id:3,status:"c_play"}),true);
+ for(const s of ["queued","b_wait","invited","booked","live","done"])assert.equal(B.endHolds(solo,{id:3,status:s}),false,s);
+ assert.equal(B.endHolds({id:3,phase:"end",kind:"ghost",endStatus:"b_play"},{id:3,status:"done"}),true);
+ assert.equal(B.endHolds(solo,{id:4,status:"c_play"}),false);
+ assert.equal(B.endHolds({...solo,phase:"play"},{id:3,status:"c_play"}),false);
+ assert.equal(B.endHolds(null,{id:3}),false);
+});
+
+test("screenOf: a spectator has nothing to watch in the waiting room",()=>{
+ assert.equal(B.screenOf({role:"spectator",status:"live",lobby:"now"}),"none");
+ assert.equal(B.screenOf({role:"spectator",status:"live"}),"live");
 });

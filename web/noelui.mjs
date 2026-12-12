@@ -34,15 +34,15 @@ export function adventCells(S,event,now){
  const a=S?.advent,opened=new Set(a&&a.y===year&&Array.isArray(a.opened)?a.opened:[]);
  const cells=ADVENT_ORDER.map(day=>{
   const state=opened.has(day)?"open":day===today?"today":day<past?"missed":"later";
-  return {day,state,gold:day===24&&(state==="today"||state==="later"),text:state==="open"?"✓":state==="missed"?"·":String(day),label:`Case ${day}, ${LABEL[state]}`};
+  return {day,state,canOpen:state==="missed"&&m===12?true:undefined,gold:day===24&&(state==="today"||state==="later"),text:state==="open"?"✓":state==="missed"&&m!==12?"·":String(day),label:state==="missed"&&m===12?`Case ${day}, oubliée : touche pour la rattraper`:`Case ${day}, ${LABEL[state]}`};
  });
  const canOpen=today>0&&!opened.has(today),over=m===1||(m===12&&d>24);
  const note=!theme?"Il n'y a pas de calendrier de l'Avent en ce moment."
   :m===1?"Le calendrier est fini : rendez-vous en décembre prochain."
-  :over?"Les 24 cases sont passées. Rendez-vous à la Saint-Sylvestre !"
+  :over?"Les 24 cases sont passées : tes cases oubliées se rattrapent jusqu'au 31 décembre."
   :m!==12?"Le calendrier s'ouvre le 1er décembre."
-  :canOpen?"Touche la case du jour pour l'ouvrir. Une case oubliée reste fermée : reviens chaque jour !"
-  :"La case du jour est ouverte : la suivante t'attend demain.";
+  :canOpen?"Touche la case du jour pour l'ouvrir. Une case oubliée se rattrape jusqu'au 31 décembre."
+  :`La case du jour est ouverte : la suivante t'attend demain.${cells.some(c=>c.canOpen)?" Tes cases oubliées se rattrapent jusqu'au 31 décembre.":""}`;
  return {cells,today:today&&!over?today:0,canOpen,over,note};
 }
 

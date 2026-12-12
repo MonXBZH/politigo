@@ -74,6 +74,8 @@ test("adventCells: today, opened, missed and later, in the grid's order",()=>{
  assert.equal(v.over,false);
  assert.equal(v.today,7);
  assert.equal(v.canOpen,true);
+ assert.equal(v.cells.find(c=>c.day===1).canOpen,true);assert.equal(v.cells.find(c=>c.day===8).canOpen,undefined);
+ assert.match(v.note,/rattrape jusqu'au 31 décembre/);
 });
 
 test("adventCells: today's box already opened is ✓, and nothing can be opened",()=>{
@@ -102,20 +104,22 @@ test("adventCells: the 24th is gold until it is opened or missed",()=>{
  assert.ok(adventCells(st(),"noel",paris(2026,12,3)).cells.filter(c=>c.gold).length===1);
 });
 
-test("adventCells: after the 24th, every box is past and the sheet says « Rendez-vous à la Saint-Sylvestre »",()=>{
+test("adventCells: after the 24th, every box is past and the missed boxes can still be caught up",()=>{
  const v=adventCells(st([1,24]),"noel",paris(2026,12,26));
  assert.equal(v.over,true);
  assert.equal(v.canOpen,false);
  assert.equal(v.today,0);
  assert.equal(stateOf(v,24),"open");
  assert.equal(stateOf(v,23),"missed");
- assert.match(v.note,/Rendez-vous à la Saint-Sylvestre/);
+ assert.match(v.note,/jusqu'au 31 décembre/);
+ assert.equal(v.cells.find(c=>c.day===23).canOpen,true);
  // 1 January (the theme's last day): the year before's calendar, finished
  const j=adventCells(st([1,24],2026),"noel",paris(2027,1,1,10));
  assert.equal(j.over,true);
  assert.equal(stateOf(j,1),"open");
  assert.equal(stateOf(j,2),"missed");
  assert.match(j.note,/décembre prochain/);
+ assert.equal(j.cells.find(c=>c.day===2).canOpen,undefined);
 });
 
 test("adventCells: outside the theme nothing opens, and a missing state is tolerated",()=>{
@@ -134,7 +138,9 @@ test("adventCells: aria labels say the state, the text is ✓, · or the day",()
  const cell=d=>v.cells.find(c=>c.day===d);
  assert.equal(cell(7).label,"Case 7, à ouvrir");assert.equal(cell(7).text,"7");
  assert.equal(cell(2).label,"Case 2, ouverte");assert.equal(cell(2).text,"✓");
- assert.equal(cell(1).label,"Case 1, oubliée");assert.equal(cell(1).text,"·");
+ assert.equal(cell(1).label,"Case 1, oubliée : touche pour la rattraper");assert.equal(cell(1).text,"1");
+ const j=adventCells(st([2]),"noel",paris(2027,1,1));assert.equal(j.cells.find(c=>c.day===1).text,"·");assert.equal(j.cells.find(c=>c.day===1).label,"Case 1, oubliée");
+ const o=adventCells(st([7]),"noel",paris(2026,12,7));assert.match(o.note,/suivante t'attend demain\. Tes cases oubliées se rattrapent/);
  assert.equal(cell(9).label,"Case 9, pas encore");assert.equal(cell(9).text,"9");
 });
 

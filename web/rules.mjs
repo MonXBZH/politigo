@@ -305,12 +305,12 @@ export const PONG_RULES={xp:25,ms:20000,intro:0,maxScore:25,suspect:22,minSecond
 // played (from the start, minus the intro, at most the game's length: never the waiting time), at a human pace,
 // and by a hard cap from each game's physics. The debate is refereed by the server instead (debateNew below).
 // Hard caps: Cortège 60 for the route + 5 a tract (a tract every 0.7-1.3 s, 3 in 4 are tracts) + 2 a shot parried
-// (umbrella 1.3 s every 6 s): ~230 for a superhuman run, 241 by the pace cap; Épervier ~55 if every runner of
-// ~8 waves were caught, ~25 for a very good human.
+// (umbrella 1.3 s every 6 s): ~230 for a superhuman run, 241 by the pace cap; Épervier (−1 a trap hit, bonusRate 4): ~55 if every runner of
+// ~8 waves were caught, a very good human stays well under that.
 export const MINI={
  debate:{label:"Débat chrono",camp:null,xp:0,ms:15000,intro:1300,maxScore:30,perSecond:2.5,bonusRate:2.5,bonusCap:50,great:24,suspect:31},
  cortege:{label:"Le Cortège",camp:"left",xp:35,ms:30000,intro:0,maxScore:250,perSecond:8,bonusRate:0.25,bonusCap:35,great:140,suspect:220},
- epervier:{label:"L'Épervier",camp:"right",xp:35,ms:35000,intro:0,maxScore:60,perSecond:2,bonusRate:3,bonusCap:35,great:18,suspect:40},
+ epervier:{label:"L'Épervier",camp:"right",xp:35,ms:35000,intro:0,maxScore:60,perSecond:2,bonusRate:4,bonusCap:35,great:18,suspect:40},
  // Trêve des confiseurs. The score is never taken from the browser: the server replays the taps (snowball.mjs), so the
  // replay is the referee and judge() only checks the id and the time. Its caps (maxScore, perSecond) are set far above
  // any real fight so that they never refuse a legitimate replayed score; over 160 (suspect) the fight is flagged
@@ -498,13 +498,20 @@ export function treatBlock(S,event=""){
 // Gauges or bulletins, never FM. Alternates gauge +8 and 1 to 2 bulletins; the 24th pays the big box.
 const ADVENT_CYCLE=[["moral",8],["energy",8],["bulletins",1],["sat",8],["hyg",8],["bulletins",2]];
 export const ADVENT=Array.from({length:24},(_,i)=>i<23?{k:ADVENT_CYCLE[i%6][0],n:ADVENT_CYCLE[i%6][1]}:{k:"all",n:5,bulletins:3});
-// Why today's box cannot be opened ("" when it can).
-export function adventBlock(S,event=""){
+// Why a box cannot be opened ("" when it can): today's (`want` null) or a missed one of the December in progress.
+export function adventBlock(S,event="",want=null){
  if(!isNoel(event))return "Il n'y a pas de calendrier de l'Avent en ce moment.";
  const k=dayKey(curIdx(S)),month=Math.floor(k/100)%100,day=k%100;
  if(month!==12&&!(month===1&&day===1))return "Il n'y a pas de calendrier de l'Avent en ce moment.";   // the theme forced out of season
+ const opened=S.advent.y===Math.floor(k/10000)&&S.advent.opened;
+ if(want!==null){
+  if(month!==12)return "Le calendrier est fini : rendez-vous en décembre prochain.";
+  if(!Number.isInteger(want)||want<1||want>24)return "Cette case n'existe pas.";
+  if(want>=day&&day<=24)return "Cette case n'est pas encore ouverte.";
+  return opened&&opened.includes(want)?"Cette case est déjà ouverte.":"";
+ }
  if(month!==12||day>24)return "Le calendrier est fini : rendez-vous à la Saint-Sylvestre.";
- if(S.advent.y===Math.floor(k/10000)&&S.advent.opened.includes(day))return "La case du jour est déjà ouverte : reviens demain.";
+ if(opened&&opened.includes(day))return "La case du jour est déjà ouverte : reviens demain.";
  return "";
 }
 // What an item costs right now (a sale never makes a paid item free).
@@ -779,8 +786,9 @@ function actOn(S,a,{now,speed=1,random=Math.random,event="",mythic=null,boost=NO
   return done();
  }
  case "advent":{
-  const e=adventBlock(S,event);if(e)return fail(e);
-  const k=dayKey(curIdx(S)),y=Math.floor(k/10000),day=k%100,gift=ADVENT[day-1];
+  const want=a.day===undefined?null:a.day??NaN;   // a `day` that is present must be a whole number
+  const e=adventBlock(S,event,want);if(e)return fail(e);
+  const k=dayKey(curIdx(S)),y=Math.floor(k/10000),day=want??k%100,gift=ADVENT[day-1];
   if(S.advent.y!==y)S.advent={y,opened:[]};   // a new year starts with a shut calendar
   S.advent.opened.push(day);S.advent.opened.sort((a,b)=>a-b);
   // Bulletins are clamped here: activities.mjs's own helper is not exported.

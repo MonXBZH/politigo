@@ -1,7 +1,7 @@
 // Le Duel du Bâton (web/duel.mjs): the chart, the referee, the anti-cheat and the replay's running order (node --test).
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {BD,chart,roundSeed,cleanPresses,sim,flagsOf,verdict,timeline,rng} from "../web/duel.mjs";
+import {BD,chart,roundSeed,cleanPresses,sim,flagsOf,verdict,timeline,rng,slotsOf,lapseFlame,successorsOf} from "../web/duel.mjs";
 
 const {notes}=chart(roundSeed(1234,0));
 // A player who hits a share of the notes, off by a gaussian spread (ms); bursts: extra presses beside the notes.
@@ -94,4 +94,22 @@ test("verdict: best of three, the rounds beyond the decision ignored; the replay
  const tl=timeline(v);
  assert.equal(tl.rounds[0].start,BD.countdown);assert.equal(tl.rounds[0].end,BD.countdown+v.rounds[0].over.t);
  assert.equal(tl.rounds[1].start,tl.rounds[0].end+BD.pause+BD.countdown);assert.equal(tl.total,tl.rounds[1].end+BD.pause);
+});
+
+test("slotsOf: up to three quarter-hours between 30 min and 48 h ahead, or null",()=>{
+ const q=15*6e4,now=100*q+7;               // not on a quarter-hour itself
+ const a=102*q+q,b=110*q;                  // 45+ min and ~2.5 h ahead
+ assert.deepEqual(slotsOf(undefined,now),[]);assert.deepEqual(slotsOf([],now),[]);
+ assert.deepEqual(slotsOf([b,a],now),[a,b]);
+ assert.equal(slotsOf([a,a],now),null);assert.equal(slotsOf([a+1],now),null);assert.equal(slotsOf(["x"],now),null);
+ assert.equal(slotsOf([101*q],now),null);                    // under 30 min
+ assert.equal(slotsOf([now-now%q+193*q],now),null);          // past 48 h
+ assert.equal(slotsOf([a,b,a+q,b+q],now),null);assert.equal(slotsOf("a",now),null);assert.equal(slotsOf([NaN],now),null);
+});
+test("lapseFlame: a quarter, at least 50, never under 0",()=>{
+ assert.equal(lapseFlame(400),300);assert.equal(lapseFlame(200),150);assert.equal(lapseFlame(160),110);assert.equal(lapseFlame(30),0);
+});
+test("successorsOf: best score first, the older account on a tie",()=>{
+ assert.deepEqual(successorsOf([{id:1,score:50,created:9},{id:2,score:80,created:9},{id:3,score:80,created:5}]),[3,2,1]);
+ assert.deepEqual(successorsOf([]),[]);
 });

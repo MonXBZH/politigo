@@ -5,6 +5,19 @@
 import {cmpRelease} from "./rules.mjs";
 
 export const CHANGELOG=[
+ {version:"1.13.0",date:"2026-12-11",
+  added:[
+   "Le grand duel se joue plus souvent : un défi par jour, une file d'attente quand plusieurs viennent, et jusqu'à 3 créneaux à proposer pour un duel en direct. Sinon, le porteur joue contre le fantôme de ta partie, quand il veut dans les 24 h.",
+   "La rediffusion est visible par tous dès la fin du duel, depuis le début, avec la liste des dernières rediffusions."
+  ],
+  changed:[
+   "L'Épervier est plus juste : pénalités plus douces (−1), les pièges ne s'accumulent plus d'une vague à l'autre, le bonus maximal arrive plus vite.",
+   "Calendrier de l'Avent : les cases oubliées se rattrapent jusqu'au 31 décembre, cadeaux et tenues compris.",
+   "Le défendant a 24 h pour répondre : ignorer un défi coûte cher."
+  ],
+  fixed:["Dans l'arène, les bannières flottent enfin dans le bon sens.","Des essais de mot de passe d'un tiers ne bloquent plus la connexion à ton compte."],
+  admin:[]
+ },
  {version:"1.12.0",date:"2026-12-02",help:["treve"],
   added:["10 tenues de Noël à gagner dans le calendrier de l'Avent, une toutes les deux cases ouvertes, pour les deux camps. Les cases déjà ouvertes comptent."],
   changed:[],

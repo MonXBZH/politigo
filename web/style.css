@@ -490,6 +490,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-rig
 .bd-pick .btn{padding:8px;font-size:12.5px;min-height:40px;overflow-wrap:anywhere}
 .bd-pick .btn.c-be[aria-pressed=true]{background:#e0413a33;border-color:var(--be)}.bd-pick .btn.c-ch[aria-pressed=true]{background:#4f86e833;border-color:var(--ch)}
 .bd-emos{display:flex;gap:6px;margin:0 14px}
+.bd-pick[hidden],.bd-emos[hidden],.bd-note[hidden]{display:none}
 .bd-emos button{flex:1;height:48px;border-radius:14px;border:1px solid var(--line);background:#ffffff0d;font-size:22px;cursor:pointer;display:grid;place-items:center;padding:0}
 .bd-emos button img{width:28px;height:28px}
 .bd-emos button:active{transform:scale(.92)}
@@ -506,6 +507,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-rig
 .bd-big{font:700 84px Fredoka,sans-serif;color:#ffb347;text-shadow:0 0 30px #ff6a1a;line-height:1}
 .bd-go{font:700 38px Fredoka,sans-serif;color:#ffd23f;text-shadow:0 0 24px #ff6a1a}
 .bd-slots{display:grid;gap:8px}.bd-slots .btn{width:100%}
+.slot-form{display:grid;gap:8px;margin-top:10px}.slot-row{display:flex;flex-wrap:wrap;gap:8px}.slot-row label{display:flex;flex-direction:column;gap:2px;flex:1 1 130px;font-size:12px;color:var(--muted)}.slot-row select{min-height:44px;font-size:16px}
 .bd-ov .btn.go{border-color:#ff6a1a;background:#ff6a1a26}
 .bd-rules{margin:0;padding:12px 14px;border-radius:14px;background:#ffffff0a;text-align:left;font-size:12.5px;color:var(--muted);list-style:none;display:grid;gap:5px}
 .bd-portrait{width:150px;height:150px;align-self:center;image-rendering:pixelated}
@@ -541,6 +543,7 @@ body[data-season=noel],body[data-camp][data-season=noel]{--accent-2:#f4c84a;--bg
 .advent-box.today{background:#c8283a;border-color:#f4c84a;color:#fff;box-shadow:0 0 0 2px #f4c84a66,0 0 18px 4px #f4c84a88;animation:advent-glow 1.6s ease-in-out infinite alternate}
 .advent-box.open{background:#2f7d4f55;border-color:#7fd6a066;color:#bff0cf}
 .advent-box.missed{opacity:.4;border-style:dashed}
+.advent-box.missed.catchup{opacity:1;border-style:solid;border-color:#ff7a8a;background:#c8283a33;color:#ffc2c9}  
 .advent-box.later{color:var(--muted)}
 .advent-box.d24{border:2px solid #f4c84a;color:#f4c84a;background:#f4c84a22}
 .advent-box.today.d24{background:#c8283a;color:#fff}

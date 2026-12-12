@@ -16,7 +16,7 @@ import {BD,rng,verdict} from "../web/duel.mjs";
 
 const PORT=3977,K=5;
 let dir,LOG,SOCK,proc,db;
-const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_ADMIN_SOCKET:SOCK,POLITIGO_BATON_SPEED:String(K),POLITIGO_BATON_REPLAY_MS:"1500"});
+const env=()=>({NODE_OPTIONS:"--import /w/tests/stub-fetch.mjs",STUB_FETCH_LOG:LOG,POLITIGO_ADMIN_SOCKET:SOCK,POLITIGO_BATON_SPEED:String(K)});
 const ep=c=>`b-${c.name.replace(/\W/g,"")}`;
 const pushes=c=>readFileSync(LOG,"utf8").split("\n").filter(Boolean).filter(l=>JSON.parse(l).url===FCM+ep(c)).length;
 const me=async c=>(await c.call("GET","/api/me")).json;
@@ -131,16 +131,17 @@ test("who may challenge the bearer, and what every screen is told",async()=>{
 
 let live;
 test("a live duel: the strong challenger takes the staff from the weak bearer",async t=>{
- sObs=await opened(obs);const sA=await opened(A);t.after(()=>sA.close());
+ sObs=await opened(obs);const sA=await opened(A),sB=await opened(B);t.after(()=>{sA.close();sB.close();});
  const r=await bat(B,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));
  live=r.json.duel.id;
- assert.equal(r.json.baton.duel.status,"invited");assert.equal(r.json.baton.duel.role,"challenger");
- assert.ok(await until(()=>got(sA,"baton").some(e=>e.kind==="invite"&&e.id===live&&typeof e.c==="string"&&e.c.length>0)),"the bearer is invited");
- assert.ok(await until(()=>pushes(A)===1),"and pushed");
+ assert.equal(r.json.baton.duel.status,"c_play");assert.equal(r.json.baton.duel.role,"challenger");
  assert.ok((await feed(obs)).some(e=>e.kind==="baton"&&e.text===`⚔️ ${B.name} défie ${A.name} pour le Bâton de feu.`));
- assert.equal((await bat(C,{op:"challenge"})).json.error,"Un duel pour le Bâton est déjà en cours.");
+ for(let n=0;n<BD.rounds;n++)await playRound(B,live,n,{...STRONG,seed:30+n});
+ assert.equal(duelRow(live).status,"b_wait");assert.ok(await until(()=>pushes(A)===1),"the bearer is pushed");
  assert.equal((await bat(B,{op:"answer",id:live,live:true})).json.error,"Ce défi n'attend pas ta réponse.");
- const ans=await bat(A,{op:"answer",id:live,live:true});assert.equal(ans.status,200,JSON.stringify(ans.json));assert.equal(ans.json.baton.duel.status,"live");
+ const pk=await bat(A,{op:"pick",id:live,now:true});assert.equal(pk.status,200,JSON.stringify(pk.json));assert.equal(pk.json.baton.duel.status,"invited");
+ assert.ok(await until(()=>got(sB,"baton").some(e=>e.kind==="invite"&&e.id===live&&e.b===A.name)),"the challenger is invited");
+ const ans=await bat(B,{op:"answer",id:live,live:true});assert.equal(ans.status,200,JSON.stringify(ans.json));assert.equal(ans.json.baton.duel.status,"live");assert.equal(ans.json.baton.duel.lobby,"now");
  // Spectators: the delayed watch, the stream of increments, the cheers (3 a second at most).
  const watching=(async()=>{
   let w=null;   // polled gently: the watch is for joining, the increments come by SSE
@@ -163,25 +164,27 @@ test("a live duel: the strong challenger takes the staff from the weak bearer",a
  assert.ok(!wa.own.includes("baton"));assert.ok(wb.own.includes("baton"));assert.notEqual(wb.worn.object,"baton","not worn: he chooses");
  assert.ok(await until(()=>got(sObs,"mythic").length));assert.deepEqual(got(sObs,"mythic")[0],{name:B.name,camp:"right",from:A.name});
  assert.ok((await feed(obs)).some(e=>e.kind==="mythic"&&e.player===B.name&&e.text===`⚔️ ${B.name} a arraché le Bâton de feu des Apprix à ${A.name} !`));
- assert.ok(await until(()=>pushes(obs)>=1&&pushes(A)===2),"everyone else is pushed");
+ assert.ok(await until(()=>pushes(obs)>=1&&pushes(A)===3),"everyone else is pushed (A: asked, B accepted, staff moved)");
  const vb=(await me(B)).baton;assert.equal(vb.mine,true);assert.deepEqual(vb.duel.result,{winner:"c",how:"duel"});assert.deepEqual(vb.duel.wins,[overs.length,0]);
  // Every screen hears the state change; the replay of a live duel is public at once, and agrees with the referee.
  assert.ok(got(sObs,"baton").some(e=>e.kind==="state"&&e.baton.duel?.status==="done"&&!("role" in e.baton.duel)&&!("can" in e.baton)));
- const w=(await obs.call("GET","/api/baton/watch")).json.watch;
- assert.equal(w.kind,"replay");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.deepEqual(verdict(w.seed,w.rounds).wins,[overs.length,0]);
+ const w=(await obs.call("GET","/api/baton/watch?id="+live)).json.watch;
+ assert.equal(w.kind,"replay");assert.equal(w.live,true);assert.equal(verdict(w.seed,w.rounds).winner,0);assert.deepEqual(verdict(w.seed,w.rounds).wins,[overs.length,0]);
+ assert.equal((await obs.call("GET","/api/baton/watch")).json.watch,null,"no live duel any more: nothing without an id");
  const al=await adm({cmd:"alerts"});assert.ok(al.items.some(x=>x.key===`mythic:baton:${idOf(B.name)}`),"the admin sees the new bearer");
 });
 
 let deferred;
-test("a deferred duel: the challenger alone, the bearer against his ghost, the replay, then the staff moves",async t=>{
+test("a deferred duel: the challenger alone, the bearer against his ghost, resolved at once, the replay on demand",async t=>{
  const sC=await opened(C);t.after(()=>sC.close());
+ sObs=await opened(obs);
  const r=await bat(C,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));deferred=r.json.duel.id;
  assert.equal(r.json.baton.duel.status,"c_play");assert.equal(r.json.baton.duel.mode,"deferred");
  for(let n=0;n<BD.rounds;n++){
   const x=await playRound(C,deferred,n,{...STRONG,seed:30+n});
   assert.equal(x.over.w,null,"solo: no winner");assert.equal(x.over.wins,null);assert.deepEqual(x.opp,[]);assert.equal(x.over.next,n<BD.rounds-1);
  }
- assert.equal(duelRow(deferred).status,"b_wait");
+ assert.equal(duelRow(deferred).status,"b_wait","queued, then at the head at once: the queue was empty");
  assert.ok(await until(()=>pushes(B)>=1),"the bearer is told to play");
  assert.equal((await me(C)).baton.duel.wins,null);
  assert.equal((await bat(C,{op:"ready",id:deferred})).json.error,"Ce n'est pas ton tour de jouer.");
@@ -189,53 +192,54 @@ test("a deferred duel: the challenger alone, the bearer against his ghost, the r
  let opp=0;
  for(let n=0;n<BD.rounds;n++){const x=await playRound(B,deferred,n,{...WEAK,seed:40+n});opp+=x.opp.length;assert.equal(x.over.w,0);if(!x.over.next)break;}
  assert.ok(opp>20,"the ghost's presses reach her");
- const row=duelRow(deferred);assert.equal(row.status,"scheduled");assert.ok(row.replay_at>Date.now()-2000&&row.ends_at>row.replay_at);
- // She knows, he does not, nor anyone: no seed, no recordings before the replay.
+ // The bearer has played: resolved at once, the staff has moved, the result is public and the replay is on demand.
+ assert.ok(await until(()=>holder()===idOf(C.name),8000),"the staff moves as soon as the bearer has played");
+ assert.equal(duelRow(deferred).status,"done");assert.equal(duelRow(deferred).winner,idOf(C.name));
  assert.deepEqual((await me(B)).baton.duel.result,{winner:"c",how:"duel"});
- const vc=(await me(C)).baton.duel;assert.equal(vc.result,null);assert.equal(vc.wins,null);
+ const vc=(await me(C)).baton.duel;assert.deepEqual(vc.result,{winner:"c",how:"duel"});assert.ok(Array.isArray(vc.wins));
  assert.equal((await bat(C,{op:"play",id:deferred,n:0,up:0,presses:[]})).status,422,"his rounds are closed to him now");
- const w0=(await obs.call("GET","/api/baton/watch")).json.watch;
- if(Date.now()<row.replay_at){assert.equal(w0.kind,"scheduled");assert.ok(!("seed" in w0)&&!("rounds" in w0));}
- assert.ok((await feed(obs)).some(e=>e.kind==="baton"&&/^📺 Le duel pour le Bâton de feu sera rediffusé (ce soir|demain soir) à 21 h : Defi C contre Defi B\.$/.test(e.text)));
- assert.ok(await until(()=>got(sObs,"baton").some(e=>e.kind==="replay"&&e.id===deferred),5000),"the replay starts for everyone");
- const w=(await obs.call("GET","/api/baton/watch")).json.watch;
- assert.equal(w.kind,"replay");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.equal(w.rounds[0].c.length>0,true);
- assert.equal((await bat(obs,{op:"cheer",e:"fire",side:0})).status,200,"cheers during the replay");
- assert.equal(holder(),idOf(B.name),"nothing moves before the replay's end");
- assert.ok(await until(()=>holder()===idOf(C.name),60000),"the staff moves at the replay's end");
- assert.equal(duelRow(deferred).status,"done");
- assert.deepEqual((await me(obs)).baton.duel.result,{winner:"c",how:"duel"});
- assert.equal((await bat(B,{op:"challenge"})).json.error,"Un défi pour le Bâton par semaine : reviens dans 7 jours.");
+ assert.ok(!(await feed(obs)).some(e=>/rediffusé/.test(e.text)),"no announced replay any more");
+ const w=(await obs.call("GET","/api/baton/watch?id="+deferred)).json.watch;
+ assert.equal(w.kind,"replay");assert.equal(w.id,deferred);assert.equal(w.live,false);assert.equal(w.status,"done");assert.equal(verdict(w.seed,w.rounds).winner,0);assert.equal(w.rounds[0].c.length>0,true);
+ const rp=(await me(obs)).baton.replays;assert.equal(rp[0].id,deferred);assert.deepEqual(Object.keys(rp[0]).sort(),["b","c","id","live","resolved"]);assert.equal(rp[0].live,false);
+ assert.ok(rp.some(x=>x.id===live&&x.live===true));
+ assert.equal((await obs.call("GET","/api/baton/watch?id=999999")).json.watch,null);
+ assert.equal((await obs.call("GET","/api/baton/watch?id=abc")).json.watch,null);
+ assert.equal((await bat(obs,{op:"cheer",e:"fire",side:0})).json.error,"Aucun duel à encourager pour l'instant.","cheers only during a live duel");
+ // Older than the replay window: gone from the list and from the watch.
+ await down(()=>db.prepare("UPDATE baton_duels SET resolved=? WHERE id=?").run(Date.now()-(BD.replaysDays+1)*864e5,deferred));
+ assert.equal((await obs.call("GET","/api/baton/watch?id="+deferred)).json.watch,null);assert.ok(!(await me(obs)).baton.replays.some(x=>x.id===deferred));
 });
 
 let held;
-test("the timing checks, a flagged part held for the admin, the judgement, the respite",async t=>{
- const sC=await opened(C);t.after(()=>sC.close());
+test("the timing checks, a flagged part held for the admin, the judgement",async t=>{
+ const sC=await opened(C),sD=await opened(Dd);t.after(()=>{sC.close();sD.close();});
  const r=await bat(Dd,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));held=r.json.duel.id;
- assert.equal((await bat(C,{op:"answer",id:held,live:true})).status,200);
+ for(let n=0;n<BD.rounds;n++)await playRound(Dd,held,n,{...WEAK,seed:80+n});
+ assert.equal((await bat(C,{op:"pick",id:held,now:true})).status,200);
+ assert.equal((await bat(Dd,{op:"answer",id:held,live:true})).status,200);
  const checks=async({up})=>{
-  const bad=async body=>{const x=await bat(Dd,{op:"play",id:held,n:0,...body});assert.equal(x.status,422,JSON.stringify(body));assert.equal(x.json.error,"Rythme incohérent.");};
+  const bad=async body=>{const x=await bat(C,{op:"play",id:held,n:0,...body});assert.equal(x.status,422,JSON.stringify(body));assert.equal(x.json.error,"Rythme incohérent.");};
   await bad({up:up+20000,presses:[]});                        // ahead of the clock
   await bad({up,presses:[[up+100,0]]});                        // a press after the declared time
   await bad({up:Math.max(0,up-500),presses:[]});               // going back
   // a batch resent after a lost reply (presses older than what was declared): dropped, neither refused nor flagged
-  if(up>200)assert.equal((await bat(Dd,{op:"play",id:held,n:0,up,presses:[[up-150,1]]})).status,200);
-  assert.equal((await bat(Dd,{op:"play",id:held,n:0,up,presses:"x"})).status,400);
+  if(up>200)assert.equal((await bat(C,{op:"play",id:held,n:0,up,presses:[[up-150,1]]})).status,200);
+  assert.equal((await bat(C,{op:"play",id:held,n:0,up,presses:"x"})).status,400);
  };
  const overs=[];
  for(let n=0;n<BD.rounds;n++){
-  const [rc,rb]=await Promise.all([playRound(Dd,held,n,{...WEAK,seed:50+n,hook:n===0?checks:null}),playRound(C,held,n,{...STRONG,seed:60+n})]);
+  const [rc,rb]=await Promise.all([playRound(Dd,held,n,{...WEAK,seed:50+n}),playRound(C,held,n,{...STRONG,seed:60+n,hook:n===0?checks:null})]);
   overs.push(rc.over);if(!rc.over.next)break;
  }
  assert.ok(overs.every(o=>o.w===1),"the bearer defends");
  const row=duelRow(held);assert.equal(row.status,"held");
- assert.deepEqual(JSON.parse(row.flags).map(x=>[x.side,x.name,x.n,x.flags]),[["c",Dd.name,0,["horloge"]]]);
+ assert.deepEqual(JSON.parse(row.flags).map(x=>[x.side,x.name,x.n,x.flags]),[["b",C.name,0,["horloge"]]]);
  assert.equal(holder(),idOf(C.name));
  const al=(await adm({cmd:"alerts"})).items.find(x=>x.key===`baton:${held}`);
- assert.ok(al);assert.equal(al.kind,"baton");assert.equal(al.title,`Duel du Bâton à valider : ${Dd.name} contre ${C.name}`);assert.match(al.detail,/Defi D, manche 1 \(horloge\)/);
+ assert.ok(al);assert.equal(al.kind,"baton");assert.equal(al.title,`Duel du Bâton à valider : ${Dd.name} contre ${C.name}`);assert.match(al.detail,/Defi C, manche 1 \(horloge\)/);
  assert.equal((await adm({cmd:"alerts-ack",keys:[`baton:${held}`]})).ok,true,"a valid alert key");
  assert.equal((await adm({cmd:"player",id:idOf(Dd.name)})).player.batonDuels[0].status,"held");
- assert.equal((await bat(E,{op:"challenge"})).json.error,"Un duel pour le Bâton est déjà en cours.","held: still open");
  assert.equal((await adm({cmd:"baton-judge",id:held})).ok,false,"accept is required");
  const before=pushes(Dd),j=await adm({cmd:"baton-judge",id:held,accept:true,via:"web"});
  assert.equal(j.ok,true,JSON.stringify(j));assert.equal(j.status,"done");assert.equal(j.winner,C.name);
@@ -243,21 +247,20 @@ test("the timing checks, a flagged part held for the admin, the judgement, the r
  assert.ok((await feed(obs)).some(e=>e.text===`🛡️ ${C.name} a défendu le Bâton de feu face à ${Dd.name}.`));
  assert.ok(await until(()=>pushes(Dd)===before+1),"the challenger is told");
  assert.ok((await adm({cmd:"audit"})).items.some(x=>x.cmd==="baton-judge"&&x.target===`#${held}`));
- assert.equal((await bat(E,{op:"challenge"})).json.error,"Le porteur a 3 jours de répit après sa défense.");
- assert.equal((await me(E)).baton.can,"Le porteur a 3 jours de répit après sa défense.");
 });
 
-test("the bearer silent for 48 h: the challenger takes the staff",async()=>{
- await down(()=>db.prepare("UPDATE baton_duels SET resolved=resolved-4*864e5,created=created-4*864e5 WHERE id=?").run(held));
- const r=await bat(E,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));const id=r.json.duel.id;
+test("the bearer silent for 24 h: lapsed, the staff stays",async()=>{
+  const r=await bat(E,{op:"challenge"});assert.equal(r.status,200,JSON.stringify(r.json));const id=r.json.duel.id;
  assert.equal(r.json.baton.duel.status,"c_play","the bearer is offline: deferred");
  for(let n=0;n<BD.rounds;n++)await playRound(E,id,n,{...STRONG,seed:70+n});
  assert.equal(duelRow(id).status,"b_wait",JSON.stringify(duelRow(id)));
+ const holds=holder(),flame=JSON.parse(db.prepare("SELECT state FROM players WHERE id=?").get(holds).state).flame.pts;
  await down(()=>db.prepare("UPDATE baton_duels SET expires=? WHERE id=?").run(Date.now()-1000,id));
- assert.ok(await until(()=>holder()===idOf(E.name),8000),JSON.stringify({row:duelRow(id),holder:holder(),err:proc.err.slice(-2000)}));
- const row=duelRow(id);assert.equal(row.status,"forfeit");assert.equal(row.winner,idOf(E.name));
- assert.ok((await me(E)).state.wardrobe.own.includes("baton"));assert.ok(!(await me(C)).state.wardrobe.own.includes("baton"));
- assert.deepEqual((await me(obs)).baton.duel.result,{winner:"c",how:"forfeit"});
+ assert.ok(await until(()=>duelRow(id).status==="lapsed",8000),JSON.stringify({row:duelRow(id),holder:holder(),err:proc.err.slice(-2000)}));
+ const row=duelRow(id);assert.equal(row.winner,null);assert.equal(holder(),holds,"the staff stays");
+ assert.ok(JSON.parse(db.prepare("SELECT state FROM players WHERE id=?").get(holds).state).flame.pts<flame,"the penalty");
+ assert.ok(!(await me(E)).state.wardrobe.own.includes("baton"));
+ await down(()=>giveStaff(E.name));   // the next test needs E to carry it
 });
 
 test("a Flamme under 200 warns the bearer once, under 150 it sends the staff back to the urn",async()=>{

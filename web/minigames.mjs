@@ -203,7 +203,7 @@ const EP={ms:35000,speed:225,ally:95,catchR:30,zoneL:118,zoneR:348,lives:3,fligh
 // Who throws what: black blocs favour molotovs, the others mostly paving stones; pensioners and journalists never throw.
 const THROW={bloc:.8,plain:.2,gilet:.2};
 // Catching these costs points: the press, and colleagues working undercover.
-const TRAP={presse:{pts:2,label:"Carte de presse !"},infiltre:{pts:3,label:"C'était un collègue infiltré !"}};
+const TRAP={presse:{pts:1,label:"Carte de presse !"},infiltre:{pts:1,label:"C'était un collègue infiltré !"}};
 function spawnProt(g,side,y){
  const r=g.rand(),kind=r<.34?"plain":r<.52?"gilet":r<.67?"bloc":r<.80?"retraite":r<.90?"presse":"infiltre";
  return{x:side?EP.zoneR+rnd(g,18,48):EP.zoneL-rnd(g,18,48),y,kind,look:kind==="infiltre"?(g.rand()<.5?"plain":"gilet"):kind,state:"wait",side,zig:rnd(g,0,6),delay:0,throwAt:0};
@@ -273,8 +273,10 @@ function epervier(g,K,drawCand){
   // A wave is over: the next one runs back; when nobody is left, reinforcements join from the cortège.
   if(!g.waveT&&!g.prot.some(m=>m.state==="run"||m.state==="caught")){
    g.side=1-g.side;g.waveT=now+1400;
-   if(!g.prot.some(m=>m.state==="safe")){for(let i=0;i<Math.min(9,4+g.wave);i++)g.prot.push({...spawnProt(g,g.side,rnd(g,150,380)),state:"safe"});g.reinfT=now;}
-   g.prot=g.prot.filter(m=>m.state!=="van");
+   // Traps that crossed leave (else the same ones come back every wave); never fewer than 3 to catch.
+   g.prot=g.prot.filter(m=>m.state!=="van"&&!(m.state==="safe"&&TRAP[m.kind]));
+   const left=()=>g.prot.filter(m=>m.state==="safe"&&!TRAP[m.kind]).length;
+   if(left()<3){for(let i=0,n=Math.min(9,4+g.wave);i<n||left()<3;i++){const m=spawnProt(g,g.side,rnd(g,150,380));if(!TRAP[m.kind])g.prot.push({...m,state:"safe"});}g.reinfT=now;}
   }
  };
  const drawCop=(m,st,now)=>{
